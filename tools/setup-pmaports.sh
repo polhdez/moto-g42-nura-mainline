@@ -16,7 +16,7 @@ fi
 for pkg in device-motorola-hawao linux-motorola-hawao; do
 	dst="$aports/device/testing/$pkg"
 	mkdir -p "$dst"
-	cp -v "$here/pmaports/$pkg/"* "$dst/"
+	cp -rv "$here/pmaports/$pkg/"* "$dst/"
 done
 # Patched upstream packages, until the fixes land (see pmaports/temp/*/APKBUILD)
 for pkg in logbookd; do

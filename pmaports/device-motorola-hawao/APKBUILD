@@ -3,12 +3,13 @@ maintainer=""
 pkgname=device-motorola-hawao
 pkgdesc="Motorola Moto G42"
 pkgver=1
-pkgrel=6
+pkgrel=7
 url="https://postmarketos.org"
 license="MIT"
 arch="aarch64"
 options="!check !archcheck"
 depends="
+	alsa-ucm-conf
 	linux-motorola-hawao
 	android-tools-mkbootimg
 	postmarketos-base
@@ -33,6 +34,8 @@ source="
 	dtbo.dts
 	dtbo.img
 	phoc.ini
+	ucm/hawao.conf
+	ucm/HiFi.conf
 "
 
 build() {
@@ -42,6 +45,15 @@ build() {
 package() {
 	devicepkg_package $startdir $pkgname
 	install -Dm644 "$srcdir"/dtbo.img "$pkgdir"/boot/dtbo.img
+
+	# ALSA UCM: the card's driver name is "sm4250", its long name the model
+	install -Dm644 "$srcdir"/hawao.conf \
+		"$pkgdir"/usr/share/alsa/ucm2/Motorola/hawao/hawao.conf
+	install -Dm644 "$srcdir"/HiFi.conf \
+		"$pkgdir"/usr/share/alsa/ucm2/Motorola/hawao/HiFi.conf
+	mkdir -p "$pkgdir"/usr/share/alsa/ucm2/conf.d/sm4250
+	ln -s ../../Motorola/hawao/hawao.conf \
+		"$pkgdir"/usr/share/alsa/ucm2/conf.d/sm4250/Motorola-Moto-G42.conf
 }
 
 phosh() {
@@ -70,4 +82,6 @@ sha512sums="
 20de0b0a78a3cebce2f16fe33283a4ad2526ba0b14dd52c7926f2f079e829f2ad3e8964dcb7acc77e93fdf4cbfa287486b06b7651c3830ca82c577931c5b3ee8  dtbo.dts
 d1e9159da4f6d6279a3ca7481eb7905f2df9354973855cc9d3bbccdfbdd511189e6f612dd5d194e798176961ed71ad47905eca60c768cac8721eef69ca14c153  dtbo.img
 828cf0a84683c57e0e020adfcc34d1c8864526c56cc5edfc1893001c95ab746e028ca5b19e0240199b5a3ac32c7f5ee9cdab2b37db1be202c6f27e0700ada8d6  phoc.ini
+7cb5c2628423fc2b0daca5ba290507266e50cd789303ef1e553798abe764448abd786077f2593fb8cf56158570cbf0ddf3bfc02b655b759f16c672d1f96f8281  hawao.conf
+6eae371b3ff6a158a09864d26b7841b9046d19508fb7d478df6014504bf2c458fca210adca3cbbfbf4ec7e7761abde877997b18eb72f9b6b2a2e18a11d2762a3  HiFi.conf
 "

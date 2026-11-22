@@ -198,8 +198,12 @@ the phone boot-loops (and after a few loops lands in Qualcomm EDL, see §6).
   timed out, the client handle was lost, and the DSP rejects votes for a
   few seconds after boot, so it retries.
   Test: `PRI_MI2S_RX Audio Mixer MultiMedia1` = 1, play to `hw:0,0`.
-  Mainline doesn't run the Awinic DSP speaker-boost algorithm, so the bottom
-  speaker is quieter than on Android. LPI gpio16 also can't drive high, so
+  The amp volume control runs 0-360 in 0.25 dB steps (360 = 0 dB). The
+  driver default of 270 is -22.5 dB, so the UCM profile sets 360 and
+  PulseAudio does the volume. Nura's user audio runs on PulseAudio, not
+  PipeWire (WirePlumber's `51-pulseaudio.conf` disables `hardware.audio`).
+  The UCM file is `conf.d/sm4250/Motorola-Moto-G42.conf` (card driver
+  `sm4250`, long name = DT model). LPI gpio16 also can't drive high, so
   it is probably another TLMM-owned eGPIO.
 
 ## 4. Repository layout
@@ -289,6 +293,6 @@ output.
 | Modem | 🟡 | remoteproc + IPA running; no ModemManager stack yet |
 | Battery level | ✅ | SM5602 fuel gauge (patch 0005), read-only: Android/ABL configure it |
 | Charging | ✅ | SGM41542 via `bq256xx` (patch 0006): 1.0 A / 4.35 V, input capped at 500 mA until the SGM7220 Type-C chip has a driver |
-| Audio: speaker + earpiece | 🟡 | AW88261 amps on primary MI2S (patches 0010, 0011, §3); no UCM profile yet, bottom speaker quieter than Android |
+| Audio: speaker + earpiece | ✅ | AW88261 amps on primary MI2S (patches 0010, 0011, §3); UCM in device-motorola-hawao: Speaker = both amps (stereo), Earpiece = top amp only |
 | Audio: headphone jack, mics | ❌ | WCD937x + RX/TX/VA macros, template in `sm6225-xiaomi-spesn.dts` |
 | Cameras, fingerprint, sensors | ❌ | |
