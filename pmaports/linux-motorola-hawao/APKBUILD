@@ -2,7 +2,7 @@
 # Kernel for the Motorola Moto G42 (hawao), based on the sm6225-mainline fork
 pkgname=linux-motorola-hawao
 pkgver=7.2.1
-pkgrel=0
+pkgrel=1
 pkgdesc="Motorola Moto G42 mainline kernel (sm6225-mainline fork)"
 arch="aarch64"
 _carch="arm64"
@@ -64,6 +64,13 @@ package() {
 		ARCH="$_carch" LLVM=1 \
 		INSTALL_MOD_PATH="$pkgdir"/usr \
 		INSTALL_MOD_STRIP=1
+
+	# "build"/"source" point into the build chroot and would dangle on the device
+	rm -f "$pkgdir"/usr/lib/modules/*/build "$pkgdir"/usr/lib/modules/*/source
+
+	# mkinitfs and boot-deploy find the installed kernel through this file
+	install -Dm644 "$builddir/include/config/kernel.release" \
+		"$pkgdir/usr/share/kernel/$_flavor/kernel.release"
 }
 
 sha512sums="
