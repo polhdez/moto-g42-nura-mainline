@@ -203,7 +203,18 @@ the phone boot-loops (and after a few loops lands in Qualcomm EDL, see §6).
   PulseAudio does the volume. Nura's user audio runs on PulseAudio, not
   PipeWire (WirePlumber's `51-pulseaudio.conf` disables `hardware.audio`).
   The UCM file is `conf.d/sm4250/Motorola-Moto-G42.conf` (card driver
-  `sm4250`, long name = DT model). LPI gpio16 also can't drive high, so
+  `sm4250`, long name = DT model).
+- **Headphone jack: WCD9370 (DTS only).** The LPASS RX/TX/VA macros,
+  both SoundWire masters and the codec come from `sm6225-xiaomi-spesn.dts`
+  (same SoC and codec, same reset GPIO 92, same L9/L14 supplies as stock).
+  Two changes: micbias2 is 2.6 V as on stock, and the TX macro gets **no
+  DMIC pin states**, because LPI gpio8/9 (dmic23) are the speaker I2S data
+  pins here. Stock `msm-mbhc-hphl-swh = 1` / `gnd-swh = 1` match the
+  mainline defaults (no `*-normally-closed` properties). Headphones run on
+  MultiMedia2 (`hw:0,1`) via RX_CODEC_DMA_RX_0, with the shared wcd937x
+  and rx-macro UCM sequences. Don't add `JackHWMute "Speaker"`: PulseAudio
+  then falls back to the Earpiece profile while headphones are in, and
+  keeps it after unplugging. LPI gpio16 also can't drive high, so
   it is probably another TLMM-owned eGPIO.
 
 ## 4. Repository layout
@@ -294,5 +305,6 @@ output.
 | Battery level | ✅ | SM5602 fuel gauge (patch 0005), read-only: Android/ABL configure it |
 | Charging | ✅ | SGM41542 via `bq256xx` (patch 0006): 1.0 A / 4.35 V, input capped at 500 mA until the SGM7220 Type-C chip has a driver |
 | Audio: speaker + earpiece | ✅ | AW88261 amps on primary MI2S (patches 0010, 0011, §3); UCM in device-motorola-hawao: Speaker = both amps (stereo), Earpiece = top amp only |
-| Audio: headphone jack, mics | ❌ | WCD937x + RX/TX/VA macros, template in `sm6225-xiaomi-spesn.dts` |
+| Audio: headphone jack | ✅ | WCD9370 on SoundWire behind the RX macro, jack detection works, PulseAudio switches automatically |
+| Audio: mics | 🟡 | TX macro + WCD9370 ADCs in the DT; capture untested, not in UCM yet |
 | Cameras, fingerprint, sensors | ❌ | |

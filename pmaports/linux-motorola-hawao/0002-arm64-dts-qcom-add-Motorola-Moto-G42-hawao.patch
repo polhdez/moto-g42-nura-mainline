@@ -15,10 +15,10 @@ index 1707cc333..48af7c8f9 100644
  dtb-$(CONFIG_ARCH_QCOM)	+= sm7125-xiaomi-curtana.dtb
 diff --git a/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts b/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts
 new file mode 100644
-index 000000000..3b68a93d3
+index 000000000..931d233dc
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts
-@@ -0,0 +1,709 @@
+@@ -0,0 +1,1029 @@
 +// SPDX-License-Identifier: (GPL-2.0+ OR BSD-3-Clause)
 +/*
 + * Motorola Moto G42 (hawao)
@@ -107,9 +107,27 @@ index 000000000..3b68a93d3
 +		};
 +	};
 +
++	/* Headphone jack + analog mics, on the RX/TX SoundWire buses */
++	wcd937x: codec {
++		compatible = "qcom,wcd9370-codec";
++		pinctrl-names = "default";
++		pinctrl-0 = <&wcd_reset_n>;
++		reset-gpios = <&tlmm 92 GPIO_ACTIVE_LOW>;
++		vdd-buck-supply = <&pm6125_l14>;
++		vdd-rxtx-supply = <&pm6125_l9>;
++		vdd-px-supply = <&pm6125_l9>;
++		qcom,micbias1-microvolt = <1800000>;
++		qcom,micbias2-microvolt = <2600000>; /* stock */
++		qcom,micbias3-microvolt = <1800000>;
++		qcom,rx-device = <&wcd937x_rx>;
++		qcom,tx-device = <&wcd937x_tx>;
++		#sound-dai-cells = <1>;
++	};
++
 +	/*
 +	 * Speakers: two AW88261 smart amps (bottom speaker + earpiece) on
 +	 * primary MI2S, which the stock card wires to the LPI i2s1 pins.
++	 * Headphones: WCD9370 through the LPASS RX macro (codec DMA).
 +	 */
 +	sound {
 +		compatible = "motorola,hawao-sndcard", "qcom,qrb4210-rb2-sndcard";
@@ -118,6 +136,15 @@ index 000000000..3b68a93d3
 +		pinctrl-1 = <&lpi_i2s1_active &lpass_i2s1_egpio>;
 +		pinctrl-2 = <&lpi_i2s1_active &lpass_i2s1_tlmm>;
 +		pinctrl-names = "default", "mi2s-active", "mi2s-sleep";
++		audio-routing =
++				"AMIC1", "MIC BIAS1",
++				"AMIC2", "MIC BIAS2",
++				"AMIC3", "MIC BIAS3",
++				"IN1_HPHL", "HPHL_OUT",
++				"IN2_HPHR", "HPHR_OUT",
++				"IN3_AUX", "AUX_OUT",
++				"TX SWR_INPUT0", "ADC1_OUTPUT",
++				"TX SWR_INPUT4", "ADC2_OUTPUT";
 +
 +		mm1-dai-link {
 +			link-name = "MultiMedia1";
@@ -156,6 +183,39 @@ index 000000000..3b68a93d3
 +
 +			codec {
 +				sound-dai = <&speaker_amp>, <&earpiece_amp>;
++			};
++		};
++
++		/* Headphone jack: WCD9370 behind the RX macro */
++		wcd-playback-dai-link {
++			link-name = "WCD Playback";
++
++			cpu {
++				sound-dai = <&q6afedai RX_CODEC_DMA_RX_0>;
++			};
++
++			platform {
++				sound-dai = <&q6routing>;
++			};
++
++			codec {
++				sound-dai = <&wcd937x 0>, <&swr1 0>, <&rxmacro 0>;
++			};
++		};
++
++		wcd-capture-dai-link {
++			link-name = "WCD Capture";
++
++			cpu {
++				sound-dai = <&q6afedai TX_CODEC_DMA_TX_3>;
++			};
++
++			platform {
++				sound-dai = <&q6routing>;
++			};
++
++			codec {
++				sound-dai = <&wcd937x 1>, <&swr0 0>, <&txmacro 0>;
 +			};
 +		};
 +
@@ -210,6 +270,14 @@ index 000000000..3b68a93d3
 +};
 +
 +&tlmm {
++	wcd_reset_n: wcd-reset-n-active {
++		drive-strength = <0x10>;
++		output-high;
++		pins = "gpio92";
++		function = "gpio";
++	};
++
++
 +	/*
 +	 * TLMM 100/101 are the physical pads behind LPI gpio8/9 (PRI MI2S
 +	 * SD0/SD1). They come up owned by the TLMM. Without the egpio mux the
@@ -658,6 +726,78 @@ index 000000000..3b68a93d3
 +};
 +
 +&lpass_tlmm {
++	lpi_swr_tx_active: lpi-swr-tx-active-state {
++		clk-pins {
++			pins = "gpio0";
++			function = "swr_tx_clk";
++			bias-disable;
++			drive-strength = <10>;
++			slew-rate = <3>;
++		};
++
++		data-pins {
++			pins = "gpio1", "gpio2";
++			function = "swr_tx_data";
++			bias-bus-hold;
++			drive-strength = <10>;
++			slew-rate = <3>;
++		};
++	};
++
++	lpi_swr_tx_sleep: lpi-swr-tx-sleep-state {
++		clk-pins {
++			pins = "gpio0";
++			function = "swr_tx_clk";
++			bias-pull-down;
++			drive-strength = <10>;
++			input-enable;
++		};
++
++		data-pins {
++			pins = "gpio1", "gpio2";
++			function = "swr_tx_data";
++			bias-bus-hold;
++			drive-strength = <10>;
++			input-enable;
++		};
++	};
++
++	lpi_swr_rx_active: lpi-swr-rx-active-state {
++		clk-pins {
++			pins = "gpio3";
++			function = "swr_rx_clk";
++			bias-disable;
++			drive-strength = <10>;
++			slew-rate = <3>;
++		};
++
++		data-pins {
++			pins = "gpio4", "gpio5";
++			function = "swr_rx_data";
++			bias-bus-hold;
++			drive-strength = <10>;
++			slew-rate = <3>;
++		};
++	};
++
++	lpi_swr_rx_sleep: lpi-swr-rx-sleep-state {
++		clk-pins {
++			pins = "gpio3";
++			function = "swr_rx_clk";
++			bias-pull-down;
++			drive-strength = <10>;
++			input-enable;
++		};
++
++		data-pins {
++			pins = "gpio4", "gpio5";
++			function = "swr_rx_data";
++			bias-bus-hold;
++			drive-strength = <10>;
++			input-enable;
++		};
++	};
++
 +	lpi_i2s1_active: lpi-i2s1-active-state {
 +		sck-pins {
 +			pins = "gpio6";
@@ -727,4 +867,184 @@ index 000000000..3b68a93d3
 +&ipa {
 +	firmware-name = "qcom/sm6225/motorola/hawao/ipa_fws.mbn";
 +	status = "okay";
++};
++
++/* LPASS codec macros and SoundWire masters for the WCD9370 (stock bolero) */
++&soc {
++	rxmacro: codec@a600000 {
++		compatible = "qcom,sm6115-lpass-rx-macro";
++		reg = <0x0 0x0a600000 0x0 0x1000>;
++		#clock-cells = <0>;
++		#sound-dai-cells = <1>;
++		clocks = <&q6afecc LPASS_CLK_ID_RX_CORE_MCLK LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
++			 <&q6afecc LPASS_CLK_ID_RX_CORE_NPL_MCLK LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
++			 <&q6afecc LPASS_HW_DCODEC_VOTE LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
++			 <&vamacro>;
++		clock-names = "mclk", "npl", "dcodec", "fsgen";
++		clock-output-names = "mclk";
++		status = "okay";
++	};
++
++	txmacro: codec@a620000 {
++		compatible = "qcom,sm6115-lpass-tx-macro";
++		reg = <0x0 0x0a620000 0x0 0x1000>;
++		qcom,dmic-sample-rate = <600000>;
++		#clock-cells = <0>;
++		#sound-dai-cells = <1>;
++		clocks = <&q6afecc LPASS_CLK_ID_TX_CORE_MCLK LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
++			 <&q6afecc LPASS_CLK_ID_TX_CORE_NPL_MCLK LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
++			 <&q6afecc LPASS_HW_DCODEC_VOTE LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
++			 <&vamacro>;
++		clock-names = "mclk", "npl", "dcodec", "fsgen";
++		clock-output-names = "mclk";
++		status = "okay";
++	};
++
++	vamacro: codec@a730000 {
++		compatible = "qcom,sm6115-lpass-va-macro";
++		reg = <0x0 0x0a730000 0x0 0x1000>;
++		qcom,dmic-sample-rate = <600000>;
++		#clock-cells = <0>;
++		#sound-dai-cells = <1>;
++		clocks = <&q6afecc LPASS_CLK_ID_TX_CORE_MCLK LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
++			 <&q6afecc LPASS_HW_DCODEC_VOTE LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
++			 <&q6afecc LPASS_CLK_ID_TX_CORE_NPL_MCLK LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
++		clock-names = "mclk", "dcodec", "npl";
++		clock-output-names = "fsgen";
++		status = "okay";
++	};
++
++	lpass_audiocc: clock-controller@a6a9000 {
++		compatible = "qcom,sm6115-lpassaudiocc";
++		reg = <0x0 0x0a6a9000 0x0 0x1000>;
++		#reset-cells = <1>;
++
++		status = "okay";
++	};
++
++	lpasscc: clock-controller@a7ec000 {
++		compatible = "qcom,sm6115-lpasscc";
++		reg = <0x0 0x0a7ec000 0x0 0x1000>;
++		#reset-cells = <1>;
++
++		status = "okay";
++	};
++
++
++	swr0: soundwire@a740000 {
++		compatible = "qcom,soundwire-v1.6.0";
++		reg = <0x0 0x0a740000 0x0 0x2000>;
++		interrupts = <GIC_SPI 296 IRQ_TYPE_LEVEL_HIGH>,
++		<GIC_SPI 79 IRQ_TYPE_LEVEL_HIGH>;
++
++		pinctrl-0 = <&lpi_swr_tx_active>;
++		pinctrl-names = "default";
++
++		clocks = <&txmacro>;
++		clock-names = "iface";
++
++		resets = <&lpasscc 0>;
++		reset-names = "swr_audio_cgcr";
++
++		label = "VA_TX";
++
++		qcom,din-ports = <3>;
++		qcom,dout-ports = <0>;
++
++		qcom,ports-sinterval-low =
++		/bits/ 8 <0x03 0x03 0x03>;
++		qcom,ports-offset1 =
++		/bits/ 8 <0x01 0x02 0x01>;
++		qcom,ports-offset2 =
++		/bits/ 8 <0x00 0x00 0x00>;
++		qcom,ports-hstart =
++		/bits/ 8 <0xff 0xff 0xff>;
++		qcom,ports-hstop =
++		/bits/ 8 <0xff 0xff 0xff>;
++		qcom,ports-word-length =
++		/bits/ 8 <0xff 0xff 0xff>;
++		qcom,ports-block-pack-mode =
++		/bits/ 8 <0xff 0xff 0xff>;
++		qcom,ports-block-group-count =
++		/bits/ 8 <0xff 0xff 0xff>;
++		qcom,ports-lane-control =
++		/bits/ 8 <0x00 0x00 0x00>;
++
++		#sound-dai-cells = <1>;
++		#address-cells = <2>;
++		#size-cells = <0>;
++
++		wcd937x_tx: codec@0,3 {
++			compatible = "sdw20217010a00";
++			reg = <0 3>;
++
++			/*
++			 * WCD9370 TX Port 1 (ADC1)               <=> SWR Port 1
++			 * WCD9370 TX Port 2 (ADC2, 3)            <=> SWR Port 1
++			 * WCD9370 TX Port 3 (DMIC0,1,2,3 & MBHC) <=> SWR Port 2
++			 * WCD9370 TX Port 4 (DMIC4,5,6,7)        <=> SWR Port 3
++			 */
++			qcom,tx-port-mapping = <1 1 2 3>;
++
++			/*
++			 * Static channel mapping between slave and master tx
++			 * port channels, in the order of slave port channels
++			 * which is adc1, adc2, adc3, mic0, dmic1, mbhc,
++			 * dmic2, dmic3, dmic4, dmic5, dmic6, dmic7.
++			 */
++			qcom,tx-channel-mapping = /bits/ 8
++			<1 2 1 1 2 3 3 4 1 2 3 4>;
++		};
++	};
++
++	swr1: soundwire@a610000 {
++		compatible = "qcom,soundwire-v1.6.0";
++		reg = <0x0 0x0a610000 0x0 0x2000>;
++		interrupts = <GIC_SPI 297 IRQ_TYPE_LEVEL_HIGH>;
++
++		pinctrl-0 = <&lpi_swr_rx_active>;
++		pinctrl-names = "default";
++
++		clocks = <&rxmacro>;
++		clock-names = "iface";
++
++		resets = <&lpass_audiocc 0>;
++		reset-names = "swr_audio_cgcr";
++
++		label = "RX";
++
++		qcom,din-ports = <0>;
++		qcom,dout-ports = <5>;
++
++		qcom,ports-sinterval-low =
++		/bits/ 8 <0x03 0x1f 0x1f 0x07 0x00>;
++		qcom,ports-offset1 =
++		/bits/ 8 <0x00 0x00 0x0b 0x01 0x00>;
++		qcom,ports-offset2 =
++		/bits/ 8 <0x00 0x00 0x0b 0x00 0x00>;
++		qcom,ports-hstart =
++		/bits/ 8 <0xff 0x03 0xff 0xff 0xff>;
++		qcom,ports-hstop =
++		/bits/ 8 <0xff 0x06 0xff 0xff 0xff>;
++		qcom,ports-word-length =
++		/bits/ 8 <0x01 0x07 0x04 0xff 0xff>;
++		qcom,ports-block-pack-mode =
++		/bits/ 8 <0xff 0x00 0x01 0xff 0xff>;
++		qcom,ports-block-group-count =
++		/bits/ 8 <0xff 0xff 0xff 0xff 0x00>;
++		qcom,ports-lane-control =
++		/bits/ 8 <0x01 0x00 0x00 0x00 0x00>;
++
++		#sound-dai-cells = <1>;
++		#address-cells = <2>;
++		#size-cells = <0>;
++
++		wcd937x_rx: codec@0,4 {
++			compatible = "sdw20217010a00";
++			reg = <0 4>;
++			qcom,rx-port-mapping = <1 2 3 4 5>;
++			qcom,rx-channel-mapping = /bits/ 8
++			<1 2 1 1 2 1 1 2>;
++		};
++	};
 +};
