@@ -2,7 +2,7 @@
 # Kernel for the Motorola Moto G42 (hawao), based on the sm6225-mainline fork
 pkgname=linux-motorola-hawao
 pkgver=7.2.1
-pkgrel=11
+pkgrel=12
 pkgdesc="Motorola Moto G42 mainline kernel (sm6225-mainline fork)"
 arch="aarch64"
 _carch="arm64"
@@ -45,6 +45,7 @@ source="
 	0009-Input-edt-ft5x06-handle-FocalTech-FTS-frames-like-vendor-driver.patch
 	0010-ASoC-q6afe-handle-LPASS-core-HW-vote-responses.patch
 	0011-ASoC-qcom-sm8250-Moto-G42-primary-MI2S-amps.patch
+	0012-clk-qcom-alpha-pll-handle-Lucid-updates-without-update-bypass.patch
 	$_config
 	"
 builddir="$srcdir/$_repository-$_commit"
@@ -90,10 +91,11 @@ da81c675965ae49a26a44d38a3d828ac188d1be3d1c0a7d5f4ea565d2e04f9b692a62a221bfa5daa
 a6aea4f0dcbc1849733b736dda4d013eedcffd2fb88df813b5eda77fc1b3fa18c731b09803911cd835688152aab69ce1d97b91e662871b30e89f1036395c9fe2  0004-rpmsg-glink-dont-unregister-rpdev-on-destroy_ept.patch
 d575de9d260301f1d1246fbbe0ea8d2a0b0bf44ff02e2f7b569a780259660d8c8246cb9fcf2d789960e5676a00ea22f2aa7c7161cfbc0468d9e30681ec5e1656  0005-power-supply-add-SM5602-fuel-gauge-driver.patch
 e2201b7cd234cee84ef7fe0dabd5a7d83c11a14148ad18e0a12f50337705595d748b8e15881c8f8424c399288b8fdf309dff4ed7cddc2448c85aad4b621ffc1e  0006-power-supply-bq256xx-bootloader-configured-charger.patch
-c50a6fdc9ac9715f32dd185cf7d373f19d1b2600511b5d2f35c87bbfc98c1598ace50b737ea4e3c06ecca8b4accd50c5db25255da8dbd234957cd2b5d597b804  0007-drm-panel-add-Visionox-VTDR6110C-panel-driver.patch
+51361cdb733b7f95c89cea756ff561b4930fbd6b49fd6975e92f1b2aab41c796d25a3adbb20b3632d0431b3cb38f1a2c29399325988b8d49c96a0430152e39a6  0007-drm-panel-add-Visionox-VTDR6110C-panel-driver.patch
 b492c2f150391e4d32f0878baac3c4147e7282fea266d149087faec1d94a7e3a7b8c4d630e0290e0a6d9ca154e19a693a9a299c4330b53a9cae5793ccdb76b30  0008-clk-qcom-dispcc-sm6225-dont-register-sleep-xo-branches.patch
 e647b11c5d819a3b76f5484201cf48de1198d2aee9a78f92f5739d58d007b90d96e72264a4286cbf42329cabbb98af9a90b432ca6feaf37ad00a5e80cb45956a  0009-Input-edt-ft5x06-handle-FocalTech-FTS-frames-like-vendor-driver.patch
 3be0f263f58f7ce1accd4903ddf1c94eebc575542d70e990057e20ac04ac8d867ae46e22bd257a271e95db012ee1912a24d2d2b6ba21413bf8dfae1ad74db5f2  0010-ASoC-q6afe-handle-LPASS-core-HW-vote-responses.patch
 7d57c106edb1aff6f81aae2efdd411f88ac7c59a2b5fe3a63b95def3ffdf1bdc6f42cbff7a9ed68d9acc642ee6bf419b6bbb220567e1a4a4934b6209a1900c29  0011-ASoC-qcom-sm8250-Moto-G42-primary-MI2S-amps.patch
+2cf5766062668eb701de30e40b2250a798d0441e90e1e64c2cae3792a6b38010eaf507ccc1cf32c42862e86cc3ab5179c51b927c7d01ab109f4e7e09801a8468  0012-clk-qcom-alpha-pll-handle-Lucid-updates-without-update-bypass.patch
 e705db57b2cb91c308c64d20be53cd19414375c31d196980bf4b8fa0282e94409beb5c2e04e685dd3c2d7ee3469868a82a7a4b73f3bbfa67ea89b52972a75f3c  config-motorola-hawao.aarch64
 "
