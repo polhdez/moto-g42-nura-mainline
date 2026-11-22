@@ -18,6 +18,12 @@ for pkg in device-motorola-hawao linux-motorola-hawao; do
 	mkdir -p "$dst"
 	cp -v "$here/pmaports/$pkg/"* "$dst/"
 done
+# Patched upstream packages, until the fixes land (see pmaports/temp/*/APKBUILD)
+for pkg in logbookd; do
+	dst="$aports/temp/$pkg"
+	mkdir -p "$dst"
+	cp -v "$here/pmaports/temp/$pkg/"* "$dst/"
+done
 
 echo
 echo "Packages installed into $aports/device/testing."

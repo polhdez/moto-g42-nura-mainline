@@ -212,6 +212,7 @@
 		compatible = "focaltech,ft3518";
 		reg = <0x38>;
 
+		/* Falling edge, as the stock FocalTech driver requests */
 		interrupt-parent = <&tlmm>;
 		interrupts = <80 IRQ_TYPE_EDGE_FALLING>;
 

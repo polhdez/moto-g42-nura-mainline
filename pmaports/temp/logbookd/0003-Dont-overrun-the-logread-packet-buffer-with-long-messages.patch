@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: postmarketOS hawao port <nobody@localhost>
+Date: Sun, 22 Nov 2026 15:46:05 +0100
+Subject: [PATCH] Don't overrun the logread packet buffer with long messages
+
+log_insert() and the logread query copy the whole message into a
+MAX_MESSAGE_SIZE packet after an 11+ byte header. Messages close to
+1 KiB, such as the kernel's "Kernel command line:" line on phones with
+long bootloader command lines, overrun the stack buffer and logbookd
+aborts in __stack_chk_fail at startup. Truncate the message to the room
+left in the packet; the database still stores it in full.
+---
+ main.c | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/main.c b/main.c
+index a2b332b..f450688 100644
+--- a/main.c
++++ b/main.c
+@@ -125,6 +125,20 @@ garbage_collect()
+ 	return 0;
+ }
+ 
++/*
++ * Messages can be close to MAX_MESSAGE_SIZE on their own (the kernel's
++ * "Kernel command line:" line is ~1 KiB), so after the packet header they
++ * would overrun packet[]. Truncate what goes over the logread socket; the
++ * database keeps the full message.
++ */
++static int
++clamp_to_packet(const unsigned char *packet, size_t size, const unsigned char *ptr, int msglen)
++{
++	size_t room = size - (size_t) (ptr - packet) - 1;
++
++	return (size_t) msglen > room ? (int) room : msglen;
++}
++
+ int
+ log_insert(int src, char *msg, long sent, int sev, int fac, char *hostname, char *app, char *procid,
+ 	char *msgid, char *fields)
+@@ -172,6 +186,7 @@ log_insert(int src, char *msg, long sent, int sev, int fac, char *hostname, char
+ 	packet_ptr = write_int8(packet_ptr, sev);
+ 	packet_ptr = write_int8(packet_ptr, fac);
+ 	packet_ptr = write_varchar(packet_ptr, app);
++	msglen = clamp_to_packet(packet, sizeof(packet), packet_ptr, msglen);
+ 	memcpy(packet_ptr, msg, msglen);
+ 	packet_ptr += msglen;
+ 	*packet_ptr++ = '\0';
+@@ -554,6 +569,7 @@ do_query(int client, unsigned char *cmd, ssize_t size)
+ 		const unsigned char *msg = sqlite3_column_text(stmt, 5);
+ 		int msglen = msg != NULL ? (int) strlen((char *) msg) : 0;
+ 		packet_ptr = write_varchar(packet_ptr, app != NULL ? (char *) app : "");
++		msglen = clamp_to_packet(packet, sizeof(packet), packet_ptr, msglen);
+ 		memcpy(packet_ptr, msg, msglen);
+ 		packet_ptr += msglen;
+ 		*packet_ptr++ = '\0';

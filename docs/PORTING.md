@@ -158,6 +158,27 @@ the phone boot-loops (and after a few loops lands in Qualcomm EDL, see §6).
   that left the phone stuck at "org.gtk.vfs.Daemon" with no Phosh. With
   `hung_task_panic` set, it shows up as a reset 40 to 45 s after the
   modem starts instead. The fix is to drop the call, as in mainline.
+- **Touch: stock FocalTech frame handling (patch 0009).** Plain
+  `edt-ft5x06` left touches stuck after lifting the finger, and once it
+  died completely: INT was held low by an unread report after a missed
+  falling edge. The FT3519 doesn't always send a final UP event and
+  sometimes sends inconsistent frames. The stock `focaltech_v2_mmi` driver
+  validates every frame against the point count, releases contacts missing
+  from a valid frame, and releases all contacts after 200 ms without an
+  interrupt (`FTS_POINT_REPORT_CHECK_EN`). Patch 0009 does the same for
+  `focaltech,ft3518`. On that timeout it also reads and discards one
+  report, which frees a stuck INT line. The IRQ stays falling edge, as
+  stock uses. Two things made it worse: a level-low IRQ, and
+  `INPUT_MT_DROP_UNUSED` without frame validation.
+- **logbookd stack overflow (`pmaports/temp/logbookd`).** logbookd copies
+  every message into a 1024-byte packet for `logread` clients without a
+  length check. The kernel's "Kernel command line:" line is about 1 KiB
+  with Motorola's long cmdline, so logbookd aborted in
+  `__stack_chk_fail` on every boot. phrog's output runs through
+  `logger -s -t phrog`, so once logging died the login screen died on its
+  next write: PIN accepted, then a black screen. The temp package
+  (pkgrel 5, above Alpine's r4) clamps the message; drop it once the fix
+  is upstream.
 
 ## 4. Repository layout
 
@@ -237,7 +258,7 @@ output.
 | Display | ✅ MSM DPU + DSI | VTDR6110C panel driver, brightness via backlight class (§3) |
 | Framebuffer console | ✅ | fbcon + penguins, via CMDLINE_EXTEND |
 | USB (gadget) | ✅ | NCM networking, peripheral mode forced |
-| Touchscreen | ✅ | `generic ft5x06`, works in Phosh |
+| Touchscreen | ✅ | `edt-ft5x06` with stock FocalTech frame handling (patch 0009), on par with Android |
 | Volume / power keys | ✅ | gpio-keys + PM6125 PON |
 | SD card | 🟡 | controller + CD gpio probe, untested with a card |
 | GPU (Adreno 610) | ✅ | same DRM device as the display |
