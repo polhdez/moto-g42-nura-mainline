@@ -49,6 +49,17 @@
 			height = <2400>;
 			stride = <(1080 * 4)>;
 			format = "a8r8g8b8";
+			/* simpledrm reports the physical size from here; without
+			 * it Phosh's keyboard sizes its keys for a 0 mm screen */
+			panel = <&framebuffer_panel>;
+
+			/* Visionox VTDR6110C 6.43" (downstream
+			 * qcom,mdss-pan-physical-*). A child node, so
+			 * fw_devlink doesn't wait for a panel driver. */
+			framebuffer_panel: panel {
+				width-mm = <67>;
+				height-mm = <149>;
+			};
 		};
 	};
 

@@ -16,10 +16,10 @@ index 1707cc333..48af7c8f9 100644
  dtb-$(CONFIG_ARCH_QCOM)	+= sm7125-xiaomi-curtana.dtb
 diff --git a/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts b/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts
 new file mode 100644
-index 000000000..c74666cae
+index 000000000..33d1b4cc0
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts
-@@ -0,0 +1,414 @@
+@@ -0,0 +1,425 @@
 +// SPDX-License-Identifier: (GPL-2.0+ OR BSD-3-Clause)
 +/*
 + * Motorola Moto G42 (hawao)
@@ -71,6 +71,17 @@ index 000000000..c74666cae
 +			height = <2400>;
 +			stride = <(1080 * 4)>;
 +			format = "a8r8g8b8";
++			/* simpledrm reports the physical size from here; without
++			 * it Phosh's keyboard sizes its keys for a 0 mm screen */
++			panel = <&framebuffer_panel>;
++
++			/* Visionox VTDR6110C 6.43" (downstream
++			 * qcom,mdss-pan-physical-*). A child node, so
++			 * fw_devlink doesn't wait for a panel driver. */
++			framebuffer_panel: panel {
++				width-mm = <67>;
++				height-mm = <149>;
++			};
 +		};
 +	};
 +
