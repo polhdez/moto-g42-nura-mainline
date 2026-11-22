@@ -1,0 +1,12 @@
+# build output
+tools/debug-initramfs/out/
+tools/psci-off/*.o
+tools/psci-off/*.elf
+tools/psci-off/Image
+*.cpio.gz
+
+# never commit device dumps: persist/modemst/fsg contain IMEI, serial
+# numbers and calibration data; firmware is proprietary
+backup/
+*.img
+!pmaports/device-motorola-hawao/dtbo.img

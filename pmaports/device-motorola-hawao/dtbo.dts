@@ -1,0 +1,16 @@
+/dts-v1/;
+/plugin/;
+
+/ {
+	model = "hawao";
+	compatible = "qcom,khaje-hawao", "qcom,khaje-moto", "qcom,khaje";
+	qcom,msm-id = <0x206 0x10000>;
+	qcom,board-id = <0x0 0xa000>;
+
+	fragment@0 {
+		target = <&soc>;
+		__overlay__ {
+			hawao,abl-dtbo-applied;
+		};
+	};
+};

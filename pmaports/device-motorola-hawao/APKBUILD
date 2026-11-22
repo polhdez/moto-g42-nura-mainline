@@ -1,0 +1,43 @@
+# Reference: <https://postmarketos.org/devicepkg>
+maintainer=""
+pkgname=device-motorola-hawao
+pkgdesc="Motorola Moto G42"
+pkgver=1
+pkgrel=0
+url="https://postmarketos.org"
+license="MIT"
+arch="aarch64"
+options="!check !archcheck"
+depends="
+	linux-motorola-hawao
+	mkbootimg
+	postmarketos-base
+	qbootctl
+"
+makedepends="devicepkg-dev"
+# dtbo.img: single overlay built from dtbo.dts with
+#   dtc -@ -I dts -O dtb -o dtbo.dtbo dtbo.dts
+#   mkdtboimg create dtbo.img --page_size=4096 dtbo.dtbo
+# Motorola ABL only boots our DTB if a dtbo overlay applies cleanly.
+source="
+	deviceinfo
+	kernel-cmdline.conf
+	dtbo.dts
+	dtbo.img
+"
+
+build() {
+	devicepkg_build $startdir $pkgname
+}
+
+package() {
+	devicepkg_package $startdir $pkgname
+	install -Dm644 "$srcdir"/dtbo.img "$pkgdir"/boot/dtbo.img
+}
+
+sha512sums="
+893094c4db4d244e150f2aa5a53d204b9769ec173c47e3af64049ef5f4a66427605bc9259461fb49d6641ee1a7b8d45128bf9f62676085202894365c8c8c9e84  deviceinfo
+99d564a23231b840bb3cf912557ca1855c54521a9ead77f35f614312bb51a91fc424c1b8ad9ed50cd4271d1e624f0a5d3be6ffbe2a4353f405737710f4f5a3fd  kernel-cmdline.conf
+20de0b0a78a3cebce2f16fe33283a4ad2526ba0b14dd52c7926f2f079e829f2ad3e8964dcb7acc77e93fdf4cbfa287486b06b7651c3830ca82c577931c5b3ee8  dtbo.dts
+d1e9159da4f6d6279a3ca7481eb7905f2df9354973855cc9d3bbccdfbdd511189e6f612dd5d194e798176961ed71ad47905eca60c768cac8721eef69ca14c153  dtbo.img
+"

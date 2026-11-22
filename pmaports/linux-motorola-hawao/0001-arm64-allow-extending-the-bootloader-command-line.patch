@@ -1,0 +1,27 @@
+From: postmarketOS hawao port
+Subject: [PATCH] arm64: allow extending the bootloader command line
+
+Motorola ABL rewrites console= to console=null and appends quiet.
+Allow CONFIG_CMDLINE to be appended (drivers/of/fdt.c already
+implements CMDLINE_EXTEND) so console=tty0 can win.
+---
+diff --git a/arch/arm64/Kconfig b/arch/arm64/Kconfig
+index b3afe0688..3f112d832 100644
+--- a/arch/arm64/Kconfig
++++ b/arch/arm64/Kconfig
+@@ -2453,6 +2453,15 @@ config CMDLINE_FROM_BOOTLOADER
+ 	  the boot loader doesn't provide any, the default kernel command
+ 	  string provided in CMDLINE will be used.
+ 
++config CMDLINE_EXTEND
++	bool "Extend bootloader kernel arguments"
++	help
++	  The default kernel command string will be appended to the
++	  command-line arguments provided by the boot loader. This is
++	  useful when the boot loader rewrites arguments (for example
++	  replacing console= with console=null) and they must be
++	  overridden.
++
+ config CMDLINE_FORCE
+ 	bool "Always use the default kernel command string"
+ 	help

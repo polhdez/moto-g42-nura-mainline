@@ -1,0 +1,188 @@
+# postmarketOS (Nura) on the Motorola Moto G42 (hawao)
+
+Mainline Linux port for the Moto G42 (codename **hawao**, model XT2233-2,
+Qualcomm **SM6225 / "khaje"**), built on the
+[sm6225-mainline](https://gitlab.nura.eco/sm6225-mainline) kernel fork (Linux 7.2.1).
+
+Status (2026-11-21): **boots mainline to userspace, display works through
+simpledrm, kernel console with penguins on screen, USB networking.** LineageOS
+23.2 stays on slot B; postmarketOS lives on slot A.
+
+---
+
+## 1. Device facts
+
+| Item | Value |
+|---|---|
+| SoC | SM6225 (khaje), `msm-id` 0x206 (518), rev 1.0, foundry 1 |
+| Platform | hw_platform IDP (0x22), platform_version 0x10000, subtype 0 |
+| RAM / storage | 6 GB / UFS (LUNs sda..sdf) |
+| Bootloader | MBM-3.0-hawao_g-8847829342a-250528, unlocked, A/B |
+| Panel | Visionox VTDR6110C, 1080x2400 video mode, DCS backlight (max 0x7ff) |
+| Touch | FocalTech FT3519 on i2c2 (0x4a88000) addr 0x38, IRQ gpio80, reset gpio86 |
+| Charger / Type-C | SGM41542 @ 1-003b, SGM7220 @ 1-0047 (no mainline drivers) |
+| Fuel gauge | SM5602 @ 0-0071 (also cw2217 @ 0-0064 on some units) |
+| Speaker amps | AW882xx @ 0x34/0x35 |
+| Keys | Vol-up = PM6125 GPIO 5 (active low), Vol-down = pon_resin |
+| SD card | card detect gpio88, active high |
+| Splash framebuffer | 0x5c000000, 1080x2400, stride 4320, a8r8g8b8 |
+| Partitions | boot_a = sdd16, dtbo_a = sdd17, vendor_boot_a = sdd18, boot_b = sdf16 (100 MiB each, dtbo 24 MiB) |
+
+Panel on-sequence (decoded from the stock DT, for the future panel driver):
+`35 00; 53 20; 51 00 00; 6f 01; 59 09; f0 aa 10; cf 0d 87 0b 12;
+d0 84 15 50 14 14 00 29 2c 14 19 32 00 2c 14 19 32 00; ea 30 00; f0 aa 11;
+bb 10 21; f0 aa 12; c7 8f 54 a5 02; f0 aa 15; be 22 11 22 22 11 11 00 00 00 00 00;
+f0 aa 12; c8 84; f0 aa 00; 11 (120 ms); 29 (1 ms)`. Off: `28 (20 ms); 10 (120 ms)`.
+Panel GPIOs: reset 82, TE 81, 5 V boost enable gpio3; vddio = pm6125_l9 (1.8 V).
+
+---
+
+## 2. What Motorola's bootloader (ABL) requires — the hard-won part
+
+Every point below cost many boot cycles to find. Break any one of them and
+the phone boot-loops (and after a few loops lands in Qualcomm EDL, see §6).
+
+1. **Boot image header v3.** `boot.img` holds only the flat kernel; DTB and
+   initramfs go into `vendor_boot`. Use the stock load layout:
+   `--base 0 --kernel_offset 0x8000 --ramdisk_offset 0x1000000 --tags_offset 0x100 --dtb_offset 0x1f00000`.
+2. **The vendor_boot cmdline must contain the stock Motorola arguments.**
+   With an empty *or* short custom vendor cmdline, ABL stalls ~10 s after
+   "Start EBS" and never jumps to the kernel (even a 64-byte payload that only
+   calls PSCI SYSTEM_OFF never runs). Stock args + our args works:
+   ```
+   androidboot.console=ttyMSM0 androidboot.hardware=qcom androidboot.memcg=1
+   console=ttyMSM0,115200n8 earlycon=msm_geni_serial,0x4a90000 loop.max_part=7
+   lpm_levels.sleep_disabled=1 msm_rtb.filter=0x237 service_locator.enable=1
+   swiotlb=2048 clk_ignore_unused pd_ignore_unused regulator_ignore_unused
+   ```
+   (`kernel-cmdline.conf` in the device package.)
+3. **DTB root must mirror the stock khaje base DTB.** Motorola replaced the
+   CAF DTB selection with its own "Best Soc Dtb" scorer, which rejects a
+   mainline-style root even with correct IDs ("No match found for Soc Dtb type").
+   Required root:
+   ```
+   model = "Qualcomm Technologies, Inc. Khaje SoC";
+   compatible = "qcom,khaje";
+   qcom,msm-id = <0x206 0x10000>, <0x24a 0x10000>;
+   qcom,board-id = <0 0>;
+   ```
+4. **dtbo must hold an overlay that actually applies to our DTB.** With a
+   valid dtbo ABL picks "Best Board Dtb" from it (board-id `<0 0xa000>`) and
+   merges it; the stock overlay fails on a mainline DTB ("ufdt apply overlay
+   failed"), a zeroed dtbo takes a code path that wants the DTB inside
+   boot.img ("Device Tree blob not found"). Our `dtbo.dts` is a one-fragment
+   overlay targeting `&soc` that just adds a marker property. Therefore the
+   DTB **must be built with `DTC_FLAGS=-@`** so `__symbols__` exists.
+5. **Kernel must be a flat `Image`** (gzip resets on this bootloader family,
+   as found by the moto g82/rhodep port).
+6. **Images flashed smaller than the partition leave the old AVB footer**
+   behind; either erase the partition first or add
+   `avbtool add_hash_footer --algorithm NONE --partition_size <size>`.
+   vbmeta_a has the verification-disabled flag.
+7. ABL **rewrites the cmdline**: every `console=` becomes `console=null` and
+   `quiet` is appended. Fixed in the kernel: patch 0001 adds
+   `CONFIG_CMDLINE_EXTEND` to arm64 and the config appends
+   `console=tty0 loglevel=7` after the bootloader arguments.
+
+## 3. Mainline DTS fixes needed for this phone
+
+* **Reserved memory**: Motorola firmware places IPA firmware / IPA GSI /
+  GPU-zap carveouts at `0x55600000 / 0x55610000 / 0x55615000`. The fork's
+  `sm6225.dtsi` had `0x566xxxxx` (and no GSI region); the kernel then touched
+  TrustZone-protected RAM → XPU violation → reset → EDL. Overridden in the
+  hawao DTS.
+* **dispcc disabled**: its probe reprograms the display PLL and blanks the
+  panel ABL left on (continuous splash). Keep it disabled until a panel
+  driver + MDSS/DSI are enabled.
+* `regulator_ignore_unused` on the cmdline: otherwise the late regulator
+  cleanup can drop display supplies (l18 etc.) that have no consumer yet.
+* `PHY_QCOM_QUSB2=y` (was a module) so USB gadget works from the initramfs.
+
+## 4. Repository layout
+
+```
+README.md                         quick start
+docs/PORTING.md                   this document
+pmaports/linux-motorola-hawao/    kernel APKBUILD, patches, config
+pmaports/device-motorola-hawao/   deviceinfo, kernel-cmdline.conf, dtbo.dts/.img
+kernel/sm6225-motorola-hawao.dts  the device tree (also inside patch 0002)
+kernel/patches/                   patches against sm6225-mainline linux-v.7.2.1 @ f5a976a8
+tools/setup-pmaports.sh           copy the packages into a pmaports checkout
+tools/build-nura.sh               build + install + export with pmbootstrap
+tools/flash-slot-a.sh             flash slot A (optionally rootfs to userdata)
+tools/debug-initramfs/            RAM-only busybox system with USB NCM + telnet
+tools/telnet-run.py               run a command on the debug system from the host
+tools/psci-off/off.S              bare "power off" payload to test the boot chain
+tools/fdt2dts.py                  FDT dumper that copes with NOP tags
+```
+
+Kernel source: <https://gitlab.nura.eco/sm6225-mainline/kernels/linux-v.7.2.1>,
+commit `f5a976a8334c7563137352eaafe8d49a2a3b8c6a`. Develop with:
+`git apply kernel/patches/*.patch`, copy the config to `.config`, then
+`make ARCH=arm64 LLVM=1 DTC_FLAGS=-@ Image dtbs`.
+
+## 5. Building and flashing
+
+```sh
+tools/setup-pmaports.sh            # once: copy packages into your pmaports checkout
+pmbootstrap init                   # device: motorola-hawao
+tools/build-nura.sh                # asks for sudo + the new user's password
+
+# phone in fastboot (hold Vol-Down + Power)
+tools/flash-slot-a.sh --rootfs     # boot/vendor_boot/dtbo/vbmeta of slot A + userdata
+fastboot reboot
+```
+
+`--rootfs` writes the root filesystem to **userdata, wiping Android's data**
+(the script asks you to type `wipe userdata`). Without it only slot A's boot
+partitions are flashed. LineageOS/Android on slot B is never touched; go back
+with `fastboot --set-active=b && fastboot reboot`.
+
+Manual equivalent: `fastboot --set-active=a`, `fastboot erase` boot_a,
+vendor_boot_a and dtbo_a (stale AVB footers), then flash `boot.img`,
+`vendor_boot.img`, `dtbo.img` to the `_a` partitions and the rootfs image to
+`userdata`.
+
+## 6. Debugging toolbox
+
+* **ABL log from LineageOS**: the bootloader logs every boot cycle to the
+  `logfs` partition:
+  `adb exec-out 'dd if=/dev/block/by-name/logfs bs=1M' | strings | less`
+  and search for `Boot Cycle :`. This is how every ABL problem above was found.
+* **Checkpoint power-off**: a kernel that calls PSCI SYSTEM_OFF
+  (`x0 = 0x84000008; smc #0`) at a chosen point → phone shows the charging
+  screen if that point was reached. Used to bisect early boot without any
+  display or serial.
+* **Debug initramfs** (`tools/debug-initramfs/`): Alpine `busybox-static` + `busybox-extras`
+  (telnetd/udhcpd) + musl loader. Exposes USB NCM, phone = 172.16.42.1, telnet
+  port 23 (`tools/telnet-run.py "dmesg"`). The host may need `sudo ip addr add 172.16.42.2/16 dev <usb-if>`.
+  From the shell you can `wget` new images from an HTTP server on the host and
+  `dd` them to `/dev/sdd16` (boot_a) / `/dev/sdd18` (vendor_boot_a), then
+  `reboot -f` — no button presses needed.
+* **pstore/ramoops** at 0xaf000000 works once the kernel boots (read it from
+  `/sys/fs/pstore` after a warm reboot).
+* **Recovery from loops/EDL**: hold Vol-Down + Power until fastboot appears.
+  After repeated slot-A failures the firmware enters plain EDL (USB 05c6:9008,
+  expects a signed programmer — no RAM dump available), not the LineageOS
+  fallback.
+* Mainline "reboot to bootloader" is not honoured by ABL (normal reboot).
+
+## 7. Hardware status
+
+| Feature | Status | Notes |
+|---|---|---|
+| Boot, SMP, UFS | ✅ | all 8 cores, all UFS LUNs |
+| Display | ✅ simpledrm | on the ABL splash buffer; no brightness control yet |
+| Framebuffer console | ✅ | fbcon + penguins, via CMDLINE_EXTEND |
+| USB (gadget) | ✅ | NCM networking, peripheral mode forced |
+| Touchscreen | 🟡 | probes as `generic ft5x06`, not yet tested |
+| Volume up | 🟡 | gpio-keys registered |
+| Power / volume down | ❌ | pon input devices don't appear yet |
+| SD card | 🟡 | controller + CD gpio probe, untested with a card |
+| Panel driver / MDSS / DSI | ❌ | sequence decoded (§1), driver to be written |
+| GPU (Adreno 610) | ❌ | needs MDSS + firmware |
+| WiFi / BT (WCN3988) | ❌ | needs remoteprocs + firmware from backup/fw |
+| Modem | ❌ | |
+| Charging / battery | ❌ | SGM41542, SM5602, SGM7220 need drivers |
+| Audio | ❌ | AW882xx amps, LPASS |
+| Cameras, fingerprint, sensors | ❌ | |

@@ -1,0 +1,74 @@
+# Reference: <https://postmarketos.org/vendorkernel>
+# Kernel for the Motorola Moto G42 (hawao), based on the sm6225-mainline fork
+pkgname=linux-motorola-hawao
+pkgver=7.2.1
+pkgrel=0
+pkgdesc="Motorola Moto G42 mainline kernel (sm6225-mainline fork)"
+arch="aarch64"
+_carch="arm64"
+_flavor="motorola-hawao"
+url="https://gitlab.nura.eco/sm6225-mainline/kernels/linux-v.7.2.1"
+license="GPL-2.0-only"
+options="!strip !check !tracedeps pmb:cross-native"
+makedepends="
+	bison
+	clang
+	diffutils
+	dtc
+	elfutils-dev
+	findutils
+	flex
+	linux-headers
+	lld
+	llvm
+	openssl-dev
+	pahole
+	perl
+	postmarketos-installkernel
+	python3
+	zstd
+	"
+
+_repository="linux-v.7.2.1"
+_commit="f5a976a8334c7563137352eaafe8d49a2a3b8c6a"
+_config="config-$_flavor.$arch"
+source="
+	$pkgname-$_commit.tar.gz::https://gitlab.nura.eco/sm6225-mainline/kernels/$_repository/-/archive/$_commit.tar.gz
+	0001-arm64-allow-extending-the-bootloader-command-line.patch
+	0002-arm64-dts-qcom-add-Motorola-Moto-G42-hawao.patch
+	$_config
+	"
+builddir="$srcdir/$_repository-$_commit"
+
+prepare() {
+	default_prepare
+	cp -v "$srcdir/$_config" "$builddir"/.config
+}
+
+build() {
+	unset LDFLAGS
+	# -@: the overlay in dtbo_a resolves &soc through __symbols__,
+	# Motorola ABL refuses to boot if the overlay cannot be applied.
+	make ARCH="$_carch" LLVM=1 DTC_FLAGS=-@ \
+		KBUILD_BUILD_VERSION="$((pkgrel + 1))-$_flavor"
+}
+
+package() {
+	mkdir -p "$pkgdir"/boot
+	# Flat Image: Motorola ABL resets on gzip-compressed kernels
+	install -Dm644 "$builddir/arch/arm64/boot/Image" "$pkgdir/boot/vmlinuz"
+	install -Dm644 "$builddir/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dtb" \
+		"$pkgdir/boot/dtbs/qcom/sm6225-motorola-hawao.dtb"
+
+	make modules_install \
+		ARCH="$_carch" LLVM=1 \
+		INSTALL_MOD_PATH="$pkgdir"/usr \
+		INSTALL_MOD_STRIP=1
+}
+
+sha512sums="
+f8b9677542b1d477401d0cb2c2f3586898fc8490ca084b113172cb44d2a78b9e67192b6b1d92033ad939fcf0c260fb23de011f6aea9684e4e3d95c313f700d1a  linux-motorola-hawao-f5a976a8334c7563137352eaafe8d49a2a3b8c6a.tar.gz
+ff41ff4337cb7438166dc46c7e674708127225d48715f2872e3ac264e66a5a758c830e43ad34e2759236b00d8a064ef6d165432acc71dc4c408a1be054b1e953  0001-arm64-allow-extending-the-bootloader-command-line.patch
+467d429fa38ac0961f7fe0fee4cb407fd1c319fcb55e81db742d9733b037575b22dd31e7044e3c2518d729862196c42abf6a2f52956c17f2c46a39750fd2f264  0002-arm64-dts-qcom-add-Motorola-Moto-G42-hawao.patch
+5e90feb0221323873ae381f822f6a1812ac1838fae18f2ed8d6778358fdd940c60fefb4ed823c25153b9a8fd0b0a8120623b4b4bc54ce3d84f730313a6e89244  config-motorola-hawao.aarch64
+"
