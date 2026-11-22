@@ -2,7 +2,7 @@
 # Kernel for the Motorola Moto G42 (hawao), based on the sm6225-mainline fork
 pkgname=linux-motorola-hawao
 pkgver=7.2.1
-pkgrel=7
+pkgrel=8
 pkgdesc="Motorola Moto G42 mainline kernel (sm6225-mainline fork)"
 arch="aarch64"
 _carch="arm64"
@@ -40,6 +40,8 @@ source="
 	0004-rpmsg-glink-dont-unregister-rpdev-on-destroy_ept.patch
 	0005-power-supply-add-SM5602-fuel-gauge-driver.patch
 	0006-power-supply-bq256xx-bootloader-configured-charger.patch
+	0007-drm-panel-add-Visionox-VTDR6110C-panel-driver.patch
+	0008-clk-qcom-dispcc-sm6225-dont-register-sleep-xo-branches.patch
 	$_config
 	"
 builddir="$srcdir/$_repository-$_commit"
@@ -80,10 +82,12 @@ package() {
 sha512sums="
 f8b9677542b1d477401d0cb2c2f3586898fc8490ca084b113172cb44d2a78b9e67192b6b1d92033ad939fcf0c260fb23de011f6aea9684e4e3d95c313f700d1a  linux-motorola-hawao-f5a976a8334c7563137352eaafe8d49a2a3b8c6a.tar.gz
 ff41ff4337cb7438166dc46c7e674708127225d48715f2872e3ac264e66a5a758c830e43ad34e2759236b00d8a064ef6d165432acc71dc4c408a1be054b1e953  0001-arm64-allow-extending-the-bootloader-command-line.patch
-eb4ef35aee5627c1b61599332e7ec3e8b896acfab72ec7a43c9057e643f87b26e359ec0ab8f9446b0606ab9c76c6bd36cda3c0d7c2d3fc822a48a54c12ec01f8  0002-arm64-dts-qcom-add-Motorola-Moto-G42-hawao.patch
+6ec0e25a560ee9661815e641d2e51ad77fbfa278d99044ab92caac89488f3da32f5b918628e9b5fa61518b0970f45e9f72fbfbb2d3a2cb6f2cd8310934b5c2b1  0002-arm64-dts-qcom-add-Motorola-Moto-G42-hawao.patch
 3d821585e4d42d6cbb24d953361611642c7c2138d2e653980933c268747c4709766db08b3174c4aa28df91d7f4569a332bacd65ce6bb8dd4853116a96f9304bb  0003-soc-qcom-match-qcom-khaje-root-compatible.patch
 a6aea4f0dcbc1849733b736dda4d013eedcffd2fb88df813b5eda77fc1b3fa18c731b09803911cd835688152aab69ce1d97b91e662871b30e89f1036395c9fe2  0004-rpmsg-glink-dont-unregister-rpdev-on-destroy_ept.patch
 d575de9d260301f1d1246fbbe0ea8d2a0b0bf44ff02e2f7b569a780259660d8c8246cb9fcf2d789960e5676a00ea22f2aa7c7161cfbc0468d9e30681ec5e1656  0005-power-supply-add-SM5602-fuel-gauge-driver.patch
 e2201b7cd234cee84ef7fe0dabd5a7d83c11a14148ad18e0a12f50337705595d748b8e15881c8f8424c399288b8fdf309dff4ed7cddc2448c85aad4b621ffc1e  0006-power-supply-bq256xx-bootloader-configured-charger.patch
-30e3de80aab35258b54f4655fae32ad4a78c8d70781b2dfff7498bc6feff4e82cd8e762d5770374db2be788b3803c3f3d966e605cd0a96e7a893d8825e9c9d74  config-motorola-hawao.aarch64
+c50a6fdc9ac9715f32dd185cf7d373f19d1b2600511b5d2f35c87bbfc98c1598ace50b737ea4e3c06ecca8b4accd50c5db25255da8dbd234957cd2b5d597b804  0007-drm-panel-add-Visionox-VTDR6110C-panel-driver.patch
+b492c2f150391e4d32f0878baac3c4147e7282fea266d149087faec1d94a7e3a7b8c4d630e0290e0a6d9ca154e19a693a9a299c4330b53a9cae5793ccdb76b30  0008-clk-qcom-dispcc-sm6225-dont-register-sleep-xo-branches.patch
+1e922b38373ac67a03007e0a9d0a388d3973e6b11abac35467463c1fab65d8a8ea6a42fd5a7abfb0ceec9f84bba80186c4398ba6351311ba1788790522188139  config-motorola-hawao.aarch64
 "

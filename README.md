@@ -4,8 +4,9 @@ Port of postmarketOS (Nura) with a **mainline** kernel to the Moto G42
 (XT2233-x, Qualcomm SM6225 "khaje"), based on the
 [sm6225-mainline](https://gitlab.nura.eco/sm6225-mainline) kernel fork (Linux 7.2.1).
 
-It installs the standard pmbootstrap way and runs Phosh. The display works
-through simpledrm and USB networking is up. postmarketOS lives on slot A; slot B
+It installs the standard pmbootstrap way and runs Phosh. The display runs
+on the mainline MSM display driver with a panel driver for its Visionox AMOLED,
+and USB networking is up. postmarketOS lives on slot A; slot B
 keeps LineageOS's boot partitions, because its recovery's fastbootd is the only
 way to write userdata on this phone.
 
@@ -50,7 +51,7 @@ checkpoints, and a RAM-only telnet debug system.
 
 | Working | Not yet |
 |---|---|
-| Boot, 8 CPUs, UFS, USB gadget (NCM), simpledrm display, fbcon, touch, keys, Phosh, GPU (Adreno 610, rendering for Phosh), WiFi, battery level, charging | panel driver/MDSS, Bluetooth, modem (calls/data), fast charging (Type-C detection), audio, cameras |
+| Boot, 8 CPUs, UFS, USB gadget (NCM), display (MDSS/DSI, Visionox panel, brightness), fbcon, touch, keys, Phosh, GPU (Adreno 610), WiFi, battery level, charging | Bluetooth, modem (calls/data), fast charging (Type-C detection), audio, cameras |
 
 See the table in [docs/PORTING.md](docs/PORTING.md#7-hardware-status).
 

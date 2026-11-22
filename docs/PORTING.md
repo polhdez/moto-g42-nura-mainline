@@ -4,8 +4,7 @@ Mainline Linux port for the Moto G42 (codename **hawao**, model XT2233-2,
 Qualcomm **SM6225 / "khaje"**), built on the
 [sm6225-mainline](https://gitlab.nura.eco/sm6225-mainline) kernel fork (Linux 7.2.1).
 
-Status (2026-11-21): **boots mainline to userspace, display works through
-simpledrm, kernel console with penguins on screen, USB networking.**
+Status (2026-11-22): **Phosh on the mainline MSM display driver (MDSS/DSI + Visionox panel), GPU, WiFi, battery level and charging work.**
 2026-11-22: installed the standard pmbootstrap way, **Phosh runs**.
 postmarketOS lives on slot A; slot B keeps LineageOS 23.2's boot partitions,
 whose recovery provides fastbootd for writing userdata (§2, item 7).
@@ -30,11 +29,11 @@ whose recovery provides fastbootd for writing userdata (§2, item 7).
 | Splash framebuffer | 0x5c000000, 1080x2400, stride 4320, a8r8g8b8 |
 | Partitions | boot_a = sdd16, dtbo_a = sdd17, vendor_boot_a = sdd18, boot_b = sdf16 (100 MiB each, dtbo 24 MiB) |
 
-Panel on-sequence (decoded from the stock DT, for the future panel driver):
+Panel on-sequence (decoded from the stock DT, used by the panel driver):
 `35 00; 53 20; 51 00 00; 6f 01; 59 09; f0 aa 10; cf 0d 87 0b 12;
 d0 84 15 50 14 14 00 29 2c 14 19 32 00 2c 14 19 32 00; ea 30 00; f0 aa 11;
 bb 10 21; f0 aa 12; c7 8f 54 a5 02; f0 aa 15; be 22 11 22 22 11 11 00 00 00 00 00;
-f0 aa 12; c8 84; f0 aa 00; 11 (120 ms); 29 (1 ms)`. Off: `28 (20 ms); 10 (120 ms)`.
+f0 aa 12; c8 84; f0 aa 00; 11 (120 ms); 29 (1 ms)`. Off: `fe 00; 28 (35 ms); 10 (17 ms)`.
 Panel GPIOs: reset 82, TE 81, 5 V boost enable gpio3; vddio = pm6125_l9 (1.8 V).
 
 ---
@@ -102,19 +101,24 @@ the phone boot-loops (and after a few loops lands in Qualcomm EDL, see §6).
   UBWC table did, so the Adreno 610 failed with `failed to load adreno gpu`
   (-EINVAL), and the PD mapper would not have served the DSPs. Patch 0003
   maps `qcom,khaje` to the SM6225 data in both.
-- **GPU without a display driver.** Until MDSS/DSI drive the panel, the GPU
-  runs as its own DRM device (`msm.separate_gpu_kms=1` in
-  kernel-cmdline.conf; drop it once MDSS is enabled). Phoc renders on
-  `renderD128` and copies frames to simpledrm's `card0`.
+- **Display: MDSS/DSI + panel driver (patches 0007, 0008).** The Visionox
+  VTDR6110C runs on DSI0 (4 lanes, video mode, 1080x2400@60, 169.85 MHz),
+  with GPU and display on one DRM device. This replaced simpledrm and the
+  copy from the GPU's render node into it, which caused tile-shaped
+  corruption. Two things were needed:
+  - The fork's SM6225 dispcc reused the SM6375 table with the sleep and XO
+    branches as critical clocks. Their halt bits never report "on", so the
+    probe failed with -EBUSY and MDSS deferred until its timeout. Patch
+    0008 only switches them on, like the downstream khaje driver.
+  - Panel power order (stock `dsi_panel.c`): vddio (L9) on, 20 ms; 5 V boost
+    (GPIO 3) on; reset low 3 ms / high 5 ms, twice; 15 ms; init sequence.
+    Brightness is 2-byte DCS (max 2047).
 
 * **Reserved memory**: Motorola firmware places IPA firmware / IPA GSI /
   GPU-zap carveouts at `0x55600000 / 0x55610000 / 0x55615000`. The fork's
   `sm6225.dtsi` had `0x566xxxxx` (and no GSI region); the kernel then touched
   TrustZone-protected RAM → XPU violation → reset → EDL. Overridden in the
   hawao DTS.
-* **dispcc disabled**: its probe reprograms the display PLL and blanks the
-  panel ABL left on (continuous splash). Keep it disabled until a panel
-  driver + MDSS/DSI are enabled.
 * `regulator_ignore_unused` on the cmdline: otherwise the late regulator
   cleanup can drop display supplies (l18 etc.) that have no consumer yet.
 * `PHY_QCOM_QUSB2=y` (was a module) so USB gadget works from the initramfs.
@@ -230,14 +234,13 @@ output.
 | Feature | Status | Notes |
 |---|---|---|
 | Boot, SMP, UFS | ✅ | all 8 cores, all UFS LUNs |
-| Display | ✅ simpledrm | on the ABL splash buffer; no brightness control yet |
+| Display | ✅ MSM DPU + DSI | VTDR6110C panel driver, brightness via backlight class (§3) |
 | Framebuffer console | ✅ | fbcon + penguins, via CMDLINE_EXTEND |
 | USB (gadget) | ✅ | NCM networking, peripheral mode forced |
 | Touchscreen | ✅ | `generic ft5x06`, works in Phosh |
 | Volume / power keys | ✅ | gpio-keys + PM6125 PON |
 | SD card | 🟡 | controller + CD gpio probe, untested with a card |
-| Panel driver / MDSS / DSI | ❌ | sequence decoded (§1), driver to be written |
-| GPU (Adreno 610) | ✅ | separate render device until MDSS works (§3) |
+| GPU (Adreno 610) | ✅ | same DRM device as the display |
 | WiFi (WCN3988) | ✅ | 2.4 + 5 GHz; MAC is random until bootmac runs (§3) |
 | Bluetooth (WCN3988) | ❌ | |
 | Modem | 🟡 | remoteproc + IPA running; no ModemManager stack yet |

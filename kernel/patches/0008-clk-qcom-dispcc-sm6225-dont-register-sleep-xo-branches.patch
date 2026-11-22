@@ -1,0 +1,49 @@
+From: postmarketOS hawao port
+Subject: [PATCH] clk: qcom: dispcc-sm6375: don't register sleep/XO branches on SM6225
+
+On SM6225 (khaje) the halt bits of DISP_CC_SLEEP_CLK and DISP_CC_XO_CLK
+never report "on". Registered as critical clocks they fail __clk_core_init
+("status stuck at 'off'"), so the whole display clock controller fails to
+probe with -EBUSY and MDSS never comes up. The downstream khaje driver
+only switches both on with regmap writes and doesn't register them. The
+fork already does the writes; also leave the two branches out of the
+SM6225 clock table.
+---
+diff --git a/drivers/clk/qcom/dispcc-sm6375.c b/drivers/clk/qcom/dispcc-sm6375.c
+index de118b17a..5b5c82b5d 100644
+--- a/drivers/clk/qcom/dispcc-sm6375.c
++++ b/drivers/clk/qcom/dispcc-sm6375.c
+@@ -568,9 +568,17 @@ static const struct qcom_cc_desc disp_cc_sm6375_desc = {
+ };
+ 
+ #if CONFIG_SM_DISPCC_6225
++/*
++ * SM6225 (khaje): the sleep and XO branches are only switched on, as the
++ * downstream khaje driver does. Their halt bits never report "on", so
++ * registering them as critical clocks fails the whole probe (-EBUSY).
++ * Filled in probe: the SM6375 table without those two.
++ */
++static struct clk_regmap *disp_cc_sm6225_clocks[ARRAY_SIZE(disp_cc_sm6375_clocks)];
++
+ static const struct qcom_cc_desc disp_cc_sm6225_desc = {
+ 	.config = &disp_cc_sm6375_regmap_config,
+-	.clks = disp_cc_sm6375_clocks,
++	.clks = disp_cc_sm6225_clocks,
+ 	.num_clks = ARRAY_SIZE(disp_cc_sm6375_clocks),
+ 	.resets = disp_cc_sm6375_resets,
+ 	.num_resets = ARRAY_SIZE(disp_cc_sm6375_resets),
+@@ -594,8 +602,13 @@ static int disp_cc_sm6375_probe(struct platform_device *pdev)
+ 	const struct qcom_cc_desc *desc = &disp_cc_sm6375_desc;
+ 
+ #if CONFIG_SM_DISPCC_6225
+-	if (of_device_is_compatible(pdev->dev.of_node, "qcom,sm6225-dispcc"))
++	if (of_device_is_compatible(pdev->dev.of_node, "qcom,sm6225-dispcc")) {
++		memcpy(disp_cc_sm6225_clocks, disp_cc_sm6375_clocks,
++		       sizeof(disp_cc_sm6225_clocks));
++		disp_cc_sm6225_clocks[DISP_CC_SLEEP_CLK] = NULL;
++		disp_cc_sm6225_clocks[DISP_CC_XO_CLK] = NULL;
+ 		desc = &disp_cc_sm6225_desc;
++	}
+ #endif
+ 
+ 	regmap = qcom_cc_map(pdev, desc);
