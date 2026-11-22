@@ -1,0 +1,6 @@
+#!/bin/sh
+# rmtfs -s starts/stops the modem remoteproc with the service. The WiFi
+# firmware runs on the modem DSP, so WiFi needs this. tqftpserv is enabled
+# by soc-qcom-openrc.
+rc-update add rmtfs default
+exit 0

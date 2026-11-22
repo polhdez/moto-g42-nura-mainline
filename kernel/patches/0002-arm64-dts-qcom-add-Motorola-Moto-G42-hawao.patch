@@ -1,7 +1,6 @@
 From: postmarketOS hawao port
 Subject: [PATCH] arm64: dts: qcom: add Motorola Moto G42 (hawao)
 
----
 diff --git a/arch/arm64/boot/dts/qcom/Makefile b/arch/arm64/boot/dts/qcom/Makefile
 index 1707cc333..48af7c8f9 100644
 --- a/arch/arm64/boot/dts/qcom/Makefile
@@ -16,10 +15,10 @@ index 1707cc333..48af7c8f9 100644
  dtb-$(CONFIG_ARCH_QCOM)	+= sm7125-xiaomi-curtana.dtb
 diff --git a/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts b/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts
 new file mode 100644
-index 000000000..33d1b4cc0
+index 000000000..74824ac32
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts
-@@ -0,0 +1,425 @@
+@@ -0,0 +1,472 @@
 +// SPDX-License-Identifier: (GPL-2.0+ OR BSD-3-Clause)
 +/*
 + * Motorola Moto G42 (hawao)
@@ -38,6 +37,10 @@ index 000000000..33d1b4cc0
 +/* Motorola firmware places IPA/GPU-zap carveouts at 0x556xxxxx */
 +/delete-node/ &pil_ipa_fw_mem;
 +/delete-node/ &pil_gpu_mem;
++/* Stock ADSP carveout is 0x1e00000; the dtsi's 0x2e00000 overlaps the above */
++/delete-node/ &pil_adsp_mem;
++/* rmtfs lives where the stock kernel allocates it (uio "rmtfs" map) */
++/delete-node/ &rmtfs_mem;
 +
 +/ {
 +	/*
@@ -78,7 +81,7 @@ index 000000000..33d1b4cc0
 +			/* Visionox VTDR6110C 6.43" (downstream
 +			 * qcom,mdss-pan-physical-*). A child node, so
 +			 * fw_devlink doesn't wait for a panel driver. */
-+			framebuffer_panel: panel {
++			framebuffer_panel: dummy-panel {
 +				width-mm = <67>;
 +				height-mm = <149>;
 +			};
@@ -99,6 +102,22 @@ index 000000000..33d1b4cc0
 +		pil_gpu_mem: memory@55615000 {
 +			reg = <0x0 0x55615000 0x0 0x2000>;
 +			no-map;
++		};
++
++		pil_adsp_mem: memory@53800000 {
++			reg = <0x0 0x53800000 0x0 0x1e00000>;
++			no-map;
++		};
++
++		/* Stock layout: 2 MiB at 0xfb101000 (uio "rmtfs" on Android) with a guard page each side */
++		rmtfs_mem: memory@fb100000 {
++			compatible = "qcom,rmtfs-mem";
++			reg = <0x0 0xfb100000 0x0 0x202000>;
++			no-map;
++
++			qcom,client-id = <1>;
++			qcom,use-guard-pages;
++			qcom,vmid = <QCOM_SCM_VMID_MSS_MSA QCOM_SCM_VMID_NAV>;
 +		};
 +
 +		/* Same layout as downstream so logs survive into Android and back */
@@ -444,4 +463,31 @@ index 000000000..33d1b4cc0
 +	zap-shader {
 +		firmware-name = "qcom/sm6225/motorola/hawao/a610_zap.mbn";
 +	};
++};
++
++&remoteproc_mpss {
++	firmware-name = "qcom/sm6225/motorola/hawao/modem.mbn";
++	status = "okay";
++};
++
++/* WCN3988, firmware runs on the modem DSP; supplies as in downstream icnss */
++&wifi {
++	vdd-0.8-cx-mx-supply = <&pm6125_l8>;
++	vdd-1.8-xo-supply = <&pm6125_l16>;
++	vdd-1.3-rfa-supply = <&pm6125_l17>;
++	vdd-3.3-ch0-supply = <&pm6125_l23>;
++	/* board data: ath10k/WCN3990/hw1.0/motorola/hawao/board.bin
++	 * (Motorola's bdwlan_hawao_ipa.bin) */
++	firmware-name = "motorola/hawao";
++	status = "okay";
++};
++
++/*
++ * IPA, the modem<->AP data path. The modem uses it once it is up; with IPA
++ * left unpowered its first access hangs the whole SoC (silent freeze some
++ * time after the modem boots, then a watchdog reset).
++ */
++&ipa {
++	firmware-name = "qcom/sm6225/motorola/hawao/ipa_fws.mbn";
++	status = "okay";
 +};

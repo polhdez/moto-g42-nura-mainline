@@ -22,7 +22,7 @@ rm -rf "$pkg"
 mkdir -p "$pkg/files"
 
 # Squashed remoteproc / GPU / video images
-for n in adsp cdsp modem a610_zap venus; do
+for n in adsp cdsp modem a610_zap venus ipa_fws; do
 	python3 "$here/squash.py" "$img/$n.mdt" "$pkg/files/$n.mbn"
 done
 cp "$img/wlanmdsp.mbn" "$pkg/files/"
@@ -42,7 +42,7 @@ cat <<'EOF'
 # own firmware partitions. Do not publish the resulting package.
 pkgname=firmware-motorola-hawao
 pkgver=1
-pkgrel=0
+pkgrel=2
 pkgdesc="Firmware for the Motorola Moto G42 (hawao), extracted from the device"
 url="https://postmarketos.org"
 arch="aarch64"
@@ -63,10 +63,10 @@ package() {
 	done
 	# GPU: zap shader per device, SQE microcode generic
 	install -Dm644 a630_sqe.fw "$pkgdir"/lib/firmware/qcom/a630_sqe.fw
-	# WiFi board data, kept raw until ath10k board-2.bin is generated
-	for f in bdwlan*; do
-		install -Dm644 "$f" "$pkgdir$_qcom/wlan/$f"
-	done
+	# WiFi board data for ath10k (WCN3988 reports board_id 0xff; Motorola
+	# picks the per-model file). Path matches firmware-name = "motorola/hawao".
+	install -Dm644 bdwlan_hawao_ipa.bin \
+		"$pkgdir"/lib/firmware/ath10k/WCN3990/hw1.0/motorola/hawao/board.bin
 	# Bluetooth (WCN3988): hci_qca loads qca/<name>
 	for f in *.tlv *nv*.bin; do
 		[ -e "$f" ] && install -Dm644 "$f" "$pkgdir/lib/firmware/qca/$f"

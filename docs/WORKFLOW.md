@@ -68,7 +68,7 @@ Ordered so each step unlocks the next. Firmware paths are those installed by
 |---|---|---|---|---|
 | 1 | Keys | fix `pon_pwrkey`/`pon_resin` (PM6125 PON) | – | `evtest` |
 | 2 | Remoteprocs | `&remoteproc_adsp`, `&remoteproc_cdsp`, `&remoteproc_mpss` + `firmware-name`; verify carveouts and `rmtfs` against `ref.sh dt rmtfs` | `adsp.mbn`, `cdsp.mbn`, `modem.mbn`; `rmtfs`, `tqftpserv` | `/sys/class/remoteproc/*/state` = running |
-| 3 | WiFi | `&wifi` (WCN3988 on ath10k_snoc), supplies from `ref.sh dt icnss` | `wlanmdsp.mbn` (loaded by modem), board data `bdwlan_hawao_ipa.bin` → `ath10k/WCN3990/hw1.0/board-2.bin` | `iw dev`, scan |
+| 3 | WiFi (**works**) | `&wifi` (WCN3988 on ath10k_snoc), supplies from `ref.sh dt icnss` | `wlanmdsp.mbn` (loaded by modem), board data `bdwlan_hawao_ipa.bin` → `ath10k/WCN3990/hw1.0/motorola/hawao/board.bin` | `iw dev`, scan |
 | 4 | Bluetooth | `&uart3` + `bluetooth { compatible = "qcom,wcn3988-bt"; }`, supplies from `ref.sh dt bt_wcn3990` | `qca/apbtfw11.tlv`, `qca/apnv11.bin` | `bluetoothctl scan on` |
 | 5 | Panel | new `panel-visionox-vtdr6110` driver from the decoded sequence (PORTING.md §1); `&mdss`, `&mdss_dsi0`, `&mdss_dsi0_phy`; re-enable `&dispcc`, drop simplefb | – | `modetest`, brightness in `/sys/class/backlight` |
 | 6 | GPU (**works**, as a separate render device; full speed needs step 5) | `&gpu` + `zap-shader` `firmware-name` | `a610_zap.mbn`, `a630_sqe.fw`, Mesa freedreno | `glxinfo -B` / `eglinfo` |

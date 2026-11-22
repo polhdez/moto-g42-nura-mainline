@@ -118,6 +118,24 @@ the phone boot-loops (and after a few loops lands in Qualcomm EDL, see §6).
 * `regulator_ignore_unused` on the cmdline: otherwise the late regulator
   cleanup can drop display supplies (l18 etc.) that have no consumer yet.
 * `PHY_QCOM_QUSB2=y` (was a module) so USB gadget works from the initramfs.
+* **Modem and WiFi.** The WCN3988's firmware runs on the modem DSP, so
+  WiFi needs `remoteproc_mpss` running. That takes three pieces:
+  - the services: `rmtfs` (it starts the modem) and `tqftpserv`;
+  - board data: `bdwlan_hawao_ipa.bin`, installed as `ath10k/WCN3990/hw1.0/motorola/hawao/board.bin`
+    and selected with `firmware-name = "motorola/hawao"`. The chip reports board_id 0xff;
+  - `FW_LOADER_COMPRESS_ZSTD`, because linux-firmware ships `firmware-5.bin.zst`.
+
+  The DTS also matches Android's layout: `rmtfs_mem` sits at the stock
+  address (2 MiB at 0xfb101000 with guard pages), and IPA is enabled with
+  `ipa_fws.mbn`.
+* **GLINK deadlock (patch 0004).** The fork's `qcom_glink_destroy_ept()`
+  unregisters the channel's rpmsg device. Mainline doesn't do that.
+  `rpmsg_wwan_ctrl` destroys its endpoint when the AT port is closed, while
+  holding the port lock, and its remove path takes the same lock. As a
+  result, ModemManager hangs forever in `close()` (task state D). At boot
+  that left the phone stuck at "org.gtk.vfs.Daemon" with no Phosh. With
+  `hung_task_panic` set, it shows up as a reset 40 to 45 s after the
+  modem starts instead. The fix is to drop the call, as in mainline.
 
 ## 4. Repository layout
 
@@ -197,14 +215,14 @@ output.
 | Display | ✅ simpledrm | on the ABL splash buffer; no brightness control yet |
 | Framebuffer console | ✅ | fbcon + penguins, via CMDLINE_EXTEND |
 | USB (gadget) | ✅ | NCM networking, peripheral mode forced |
-| Touchscreen | 🟡 | probes as `generic ft5x06`, not yet tested |
-| Volume up | 🟡 | gpio-keys registered |
-| Power / volume down | ❌ | pon input devices don't appear yet |
+| Touchscreen | ✅ | `generic ft5x06`, works in Phosh |
+| Volume / power keys | ✅ | gpio-keys + PM6125 PON |
 | SD card | 🟡 | controller + CD gpio probe, untested with a card |
 | Panel driver / MDSS / DSI | ❌ | sequence decoded (§1), driver to be written |
-| GPU (Adreno 610) | ❌ | needs MDSS + firmware |
-| WiFi / BT (WCN3988) | ❌ | needs remoteprocs + firmware from backup/fw |
-| Modem | ❌ | |
+| GPU (Adreno 610) | ✅ | separate render device until MDSS works (§3) |
+| WiFi (WCN3988) | ✅ | 2.4 + 5 GHz; MAC is random until bootmac runs (§3) |
+| Bluetooth (WCN3988) | ❌ | |
+| Modem | 🟡 | remoteproc + IPA running; no ModemManager stack yet |
 | Charging / battery | ❌ | SGM41542, SM5602, SGM7220 need drivers |
 | Audio | ❌ | AW882xx amps, LPASS |
 | Cameras, fingerprint, sensors | ❌ | |

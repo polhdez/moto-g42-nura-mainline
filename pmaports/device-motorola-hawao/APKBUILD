@@ -3,7 +3,7 @@ maintainer=""
 pkgname=device-motorola-hawao
 pkgdesc="Motorola Moto G42"
 pkgver=1
-pkgrel=3
+pkgrel=4
 url="https://postmarketos.org"
 license="MIT"
 arch="aarch64"
@@ -13,12 +13,16 @@ depends="
 	android-tools-mkbootimg
 	postmarketos-base
 	qbootctl
+	rmtfs
+	soc-qcom
 "
 makedepends="devicepkg-dev"
 subpackages="
 	$pkgname-nonfree-firmware:nonfree_firmware
 	$pkgname-phosh
+	$pkgname-openrc
 	"
+install="$pkgname-openrc.post-install"
 # dtbo.img: single overlay built from dtbo.dts with
 #   dtc -@ -I dts -O dtb -o dtbo.dtbo dtbo.dts
 #   mkdtboimg create dtbo.img --page_size=4096 dtbo.dtbo
@@ -46,9 +50,17 @@ phosh() {
 	install -Dm644 "$srcdir"/phoc.ini "$subpkgdir"/etc/phosh/phoc.ini
 }
 
+openrc() {
+	pkgdesc="Enable rmtfs for the Moto G42 modem (WiFi firmware runs on it)"
+	install_if="$pkgname=$pkgver-r$pkgrel openrc"
+	# tqftpserv comes from soc-qcom-openrc
+	depends="rmtfs-openrc"
+	mkdir "$subpkgdir"
+}
+
 nonfree_firmware() {
 	pkgdesc="Remoteproc, GPU, WiFi and Bluetooth firmware (from the device)"
-	depends="firmware-motorola-hawao"
+	depends="firmware-motorola-hawao linux-firmware-ath10k"
 	mkdir "$subpkgdir"
 }
 

@@ -2,7 +2,7 @@
 # Kernel for the Motorola Moto G42 (hawao), based on the sm6225-mainline fork
 pkgname=linux-motorola-hawao
 pkgver=7.2.1
-pkgrel=3
+pkgrel=5
 pkgdesc="Motorola Moto G42 mainline kernel (sm6225-mainline fork)"
 arch="aarch64"
 _carch="arm64"
@@ -37,6 +37,7 @@ source="
 	0001-arm64-allow-extending-the-bootloader-command-line.patch
 	0002-arm64-dts-qcom-add-Motorola-Moto-G42-hawao.patch
 	0003-soc-qcom-match-qcom-khaje-root-compatible.patch
+	0004-rpmsg-glink-dont-unregister-rpdev-on-destroy_ept.patch
 	$_config
 	"
 builddir="$srcdir/$_repository-$_commit"
@@ -77,7 +78,8 @@ package() {
 sha512sums="
 f8b9677542b1d477401d0cb2c2f3586898fc8490ca084b113172cb44d2a78b9e67192b6b1d92033ad939fcf0c260fb23de011f6aea9684e4e3d95c313f700d1a  linux-motorola-hawao-f5a976a8334c7563137352eaafe8d49a2a3b8c6a.tar.gz
 ff41ff4337cb7438166dc46c7e674708127225d48715f2872e3ac264e66a5a758c830e43ad34e2759236b00d8a064ef6d165432acc71dc4c408a1be054b1e953  0001-arm64-allow-extending-the-bootloader-command-line.patch
-2aff58476073f9ecb5b16fae61dfe7cfb8d95ef7de69b4713684d5973daf87c76f6fdce0ba0bd5f578d288d63c685beeb5dcb943a3e9bdece61655396526915f  0002-arm64-dts-qcom-add-Motorola-Moto-G42-hawao.patch
-1a3ed8edc0841c1f501c290e362a35ac8c5fbc70d9b396ff3afdadeffd7b553d1ef87142a7e05f19334fc5e9bcd5e5fea738fa43f7bd721805a5721db24756c5  config-motorola-hawao.aarch64
+226a4d7e4222d0b5bda42e3790411da0336dc2c74bf588745e5ec5e99f03650c2c7c97841ce9ca2327a4d1e4ef54e35a55c05c4adebd155cb0a21c6ba6773503  0002-arm64-dts-qcom-add-Motorola-Moto-G42-hawao.patch
 3d821585e4d42d6cbb24d953361611642c7c2138d2e653980933c268747c4709766db08b3174c4aa28df91d7f4569a332bacd65ce6bb8dd4853116a96f9304bb  0003-soc-qcom-match-qcom-khaje-root-compatible.patch
+a6aea4f0dcbc1849733b736dda4d013eedcffd2fb88df813b5eda77fc1b3fa18c731b09803911cd835688152aab69ce1d97b91e662871b30e89f1036395c9fe2  0004-rpmsg-glink-dont-unregister-rpdev-on-destroy_ept.patch
+c15c7fb67d057ec5e98b3e27f1ebc35a9b64488c0a2af1808a298838e890f8a24f5525821a59f50166e2d6421c71b216646ae7d13238d98de0d45ef4b9aac8a0  config-motorola-hawao.aarch64
 "
