@@ -25,6 +25,8 @@ deviceinfo_drm="true"
 #   (kernel-cmdline.conf), or ABL hangs after ExitBootServices
 # - dtbo must contain an overlay that applies to our DTB (dtbo.img)
 deviceinfo_flash_method="fastboot"
+# Kernel package upgrades dd boot.img/vendor_boot.img to the running slot
+deviceinfo_flash_kernel_on_update="true"
 deviceinfo_generate_bootimg="true"
 deviceinfo_header_version="3"
 deviceinfo_flash_pagesize="4096"

@@ -3,7 +3,7 @@ maintainer=""
 pkgname=device-motorola-hawao
 pkgdesc="Motorola Moto G42"
 pkgver=1
-pkgrel=8
+pkgrel=9
 url="https://postmarketos.org"
 license="MIT"
 arch="aarch64"
@@ -77,7 +77,7 @@ nonfree_firmware() {
 }
 
 sha512sums="
-893094c4db4d244e150f2aa5a53d204b9769ec173c47e3af64049ef5f4a66427605bc9259461fb49d6641ee1a7b8d45128bf9f62676085202894365c8c8c9e84  deviceinfo
+3f542d866e9408cc6c4fe2df2f0309b9f12dff19f17bbe73059ab3f5928beb1d8aca321c1eb39a97eec0d9249dac616315ebc3ce8752243df7e683a90139d7f2  deviceinfo
 99d564a23231b840bb3cf912557ca1855c54521a9ead77f35f614312bb51a91fc424c1b8ad9ed50cd4271d1e624f0a5d3be6ffbe2a4353f405737710f4f5a3fd  kernel-cmdline.conf
 20de0b0a78a3cebce2f16fe33283a4ad2526ba0b14dd52c7926f2f079e829f2ad3e8964dcb7acc77e93fdf4cbfa287486b06b7651c3830ca82c577931c5b3ee8  dtbo.dts
 d1e9159da4f6d6279a3ca7481eb7905f2df9354973855cc9d3bbccdfbdd511189e6f612dd5d194e798176961ed71ad47905eca60c768cac8721eef69ca14c153  dtbo.img
