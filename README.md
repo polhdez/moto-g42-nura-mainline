@@ -14,17 +14,15 @@ slot B, and postmarketOS lives on slot A.
 
 ## Quick start
 
-Requirements: `pmbootstrap` ≥ 3.11, `fastboot`, `avbtool`, a pmaports checkout.
+Requirements: `pmbootstrap` ≥ 3.11, `fastboot`, `avbtool`, a pmaports checkout, and a
+dump of the phone's firmware partitions (see `tools/fw/make-firmware-pkg.sh`).
 
 ```sh
 git clone <this repo> hawao-mainline && cd hawao-mainline
-tools/setup-pmaports.sh /path/to/pmaports   # copy the two packages in
+tools/fw/make-firmware-pkg.sh <fw-dump> /path/to/pmaports  # firmware from YOUR phone
+tools/setup-pmaports.sh /path/to/pmaports   # copy the packages in
 pmbootstrap init                           # device: motorola-hawao, pick a UI
-tools/build-nura.sh                        # build, install, export
-
-# phone: hold Vol-Down + Power → fastboot
-tools/flash-slot-a.sh --rootfs             # slot A + userdata (asks before wiping)
-fastboot reboot
+tools/nura-install.sh                      # build, install, flash (wipes userdata)
 ```
 
 Back to Android: `fastboot --set-active=b && fastboot reboot`.
@@ -59,6 +57,7 @@ See the table in [docs/PORTING.md](docs/PORTING.md#7-hardware-status).
 - `kernel/`: the DTS and the patches against the fork
 - `tools/`: build and flash scripts, the debug initramfs, small helpers
 - `docs/PORTING.md`: everything learned
+- `docs/WORKFLOW.md`: the dev loop (`tools/dev/kdev.sh`) and the roadmap for WiFi, BT, panel, GPU, charging, modem, audio
 
 ## License
 

@@ -15,6 +15,7 @@ depends="
 	qbootctl
 "
 makedepends="devicepkg-dev"
+subpackages="$pkgname-nonfree-firmware:nonfree_firmware"
 # dtbo.img: single overlay built from dtbo.dts with
 #   dtc -@ -I dts -O dtb -o dtbo.dtbo dtbo.dts
 #   mkdtboimg create dtbo.img --page_size=4096 dtbo.dtbo
@@ -33,6 +34,12 @@ build() {
 package() {
 	devicepkg_package $startdir $pkgname
 	install -Dm644 "$srcdir"/dtbo.img "$pkgdir"/boot/dtbo.img
+}
+
+nonfree_firmware() {
+	pkgdesc="Remoteproc, GPU, WiFi and Bluetooth firmware (from the device)"
+	depends="firmware-motorola-hawao"
+	mkdir "$subpkgdir"
 }
 
 sha512sums="

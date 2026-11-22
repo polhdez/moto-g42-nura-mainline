@@ -10,3 +10,8 @@ tools/psci-off/Image
 backup/
 *.img
 !pmaports/device-motorola-hawao/dtbo.img
+
+# dev loop output
+logs/
+.cache/
+tools/dev/env.local.sh
