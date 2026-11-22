@@ -31,7 +31,7 @@ vb=$CACHE/vendor_boot
 if [ ! -f "$vb/vendor_ramdisk" ] && [ "$mode" != fastboot ]; then
 	echo ">>> fetch installed vendor_boot from phone"
 	mkdir -p "$vb"
-	phone 'doas dd if=/dev/disk/by-partlabel/vendor_boot_a bs=1M 2>/dev/null' > "$vb/vendor_boot.img"
+	phone 'sudo -n dd if=/dev/disk/by-partlabel/vendor_boot_a bs=1M 2>/dev/null' > "$vb/vendor_boot.img"
 	unpack_bootimg --boot_img "$vb/vendor_boot.img" --out "$vb" \
 		| sed -n 's/^vendor command line args: //p' > "$vb/cmdline"
 fi
@@ -53,14 +53,14 @@ else
 	if [ "$mode" = full ]; then
 		echo ">>> push modules ($rel)"
 		kmake INSTALL_MOD_PATH="$out/mod" INSTALL_MOD_STRIP=1 modules_install >/dev/null
-		tar -C "$out/mod/lib/modules" -cf - "$rel" | phone "doas sh -c 'rm -rf /lib/modules/$rel && tar -C /lib/modules -xf - && depmod $rel'"
+		tar -C "$out/mod/lib/modules" -cf - "$rel" | phone "sudo -n sh -c 'rm -rf /lib/modules/$rel && tar -C /lib/modules -xf - && depmod $rel'"
 		echo ">>> flash boot_a"
-		phone 'doas dd of=/dev/disk/by-partlabel/boot_a bs=1M conv=fsync 2>/dev/null' < "$out/boot.img"
+		phone 'sudo -n dd of=/dev/disk/by-partlabel/boot_a bs=1M conv=fsync 2>/dev/null' < "$out/boot.img"
 	fi
 	echo ">>> flash vendor_boot_a"
-	phone 'doas dd of=/dev/disk/by-partlabel/vendor_boot_a bs=1M conv=fsync 2>/dev/null' < "$out/vendor_boot.img"
+	phone 'sudo -n dd of=/dev/disk/by-partlabel/vendor_boot_a bs=1M conv=fsync 2>/dev/null' < "$out/vendor_boot.img"
 	phone sync
-	[ "$reboot" = 1 ] && { phone 'doas reboot' || true; }
+	[ "$reboot" = 1 ] && { phone 'sudo -n reboot' || true; }
 fi
 
 [ "$reboot" = 1 ] || exit 0

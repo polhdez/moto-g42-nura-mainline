@@ -12,7 +12,7 @@ tools/fw/make-firmware-pkg.sh <fw-dump> <pmaports>   # firmware-motorola-hawao f
 tools/setup-pmaports.sh <pmaports>
 tools/nura-install.sh            # the standard pmbootstrap install + flasher (wipes userdata)
 # after first boot (phone on USB, 172.16.42.1):
-tools/dev/phone-setup.sh         # passwordless doas for the dev user + debug tools
+tools/dev/phone-setup.sh         # passwordless sudo for the dev user + debug tools
 ```
 
 Kernel tree for development: sm6225-mainline `linux-v.7.2.1` at `f5a976a8`,

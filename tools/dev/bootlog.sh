@@ -6,9 +6,9 @@ n=$(ls "$LOGDIR"/boot-*.txt 2>/dev/null | wc -l)
 cur=$(printf '%s/boot-%03d.txt' "$LOGDIR" "$((n + 1))")
 prev=$(ls "$LOGDIR"/boot-*.txt 2>/dev/null | tail -1)
 
-phone 'uname -a; echo; doas dmesg' > "$cur"
+phone 'uname -a; echo; sudo -n dmesg' > "$cur"
 # pstore holds the log of a crashed previous boot, if any
-phone 'doas sh -c "cat /sys/fs/pstore/* 2>/dev/null"' > "$cur.pstore" || true
+phone 'sudo -n sh -c "cat /sys/fs/pstore/* 2>/dev/null"' > "$cur.pstore" || true
 [ -s "$cur.pstore" ] || rm -f "$cur.pstore"
 
 problems() {
