@@ -1,0 +1,243 @@
+From: postmarketOS hawao port
+Subject: [PATCH] power: supply: bq256xx: limit charging by battery temperature
+
+Nothing stopped charging a hot or cold battery: the Moto G42's charger TS
+input is not the battery NTC, and Motorola applies its temperature zones
+in software. Do the same: find the fuel gauge (the battery supply with the
+same monitored-battery), read its temperature every 30 s while a charger
+is attached, and apply Motorola's zones: no charging below -20 or from
+60 degC, charge voltage limited to 4.2 V below 0 and from 45 degC, with
+2 degC hysteresis when leaving a zone for a less restricted one.
+---
+diff --git a/drivers/power/supply/bq256xx_charger.c b/drivers/power/supply/bq256xx_charger.c
+--- a/drivers/power/supply/bq256xx_charger.c
++++ b/drivers/power/supply/bq256xx_charger.c
+@@ -16,6 +16,9 @@
+ #include <linux/moduleparam.h>
+ #include <linux/slab.h>
+ #include <linux/acpi.h>
++#include <linux/devm-helpers.h>
++#include <linux/of.h>
++#include <linux/workqueue.h>
+ 
+ #define BQ256XX_MANUFACTURER "Texas Instruments"
+ 
+@@ -130,6 +133,26 @@
+ #define BQ256XX_DCP_CURRENT_uA		2000000
+ #define BQ256XX_TYPEC_MEDIUM_uA		1500000
+ 
++/*
++ * Battery temperature zones (tenths of a degree C), as Motorola's charger
++ * policy for this battery: no charging below -20 or from 60 degC, only up
++ * to 4.2 V below 0 and from 45 degC. Leaving a zone for a less restricted
++ * one takes 2 degC of hysteresis.
++ */
++#define BQ256XX_TEMP_MIN		-200
++#define BQ256XX_TEMP_COOL		0
++#define BQ256XX_TEMP_WARM		450
++#define BQ256XX_TEMP_MAX		600
++#define BQ256XX_TEMP_HYST		20
++#define BQ256XX_TEMP_VBATREG_uV		4200000
++#define BQ256XX_TEMP_POLL_MS		30000
++
++enum bq256xx_temp_zone {
++	BQ256XX_TZ_NORMAL,
++	BQ256XX_TZ_LIMITED,	/* charge only up to BQ256XX_TEMP_VBATREG_uV */
++	BQ256XX_TZ_STOP,
++};
++
+ #define BQ256XX_CHRG_STAT_MASK		GENMASK(4, 3)
+ #define BQ256XX_CHRG_STAT_NOT_CHRGING	0
+ #define BQ256XX_CHRG_STAT_PRECHRGING	BIT(3)
+@@ -256,6 +279,12 @@
+ 	struct bq256xx_state state;
+ 	int watchdog_timer;
+ 	bool detect_rerun;
++
++	struct device_node *battery_np;
++	struct power_supply *battery;
++	struct delayed_work temp_work;
++	enum bq256xx_temp_zone temp_zone;
++	int vbatreg_normal;
+ };
+ 
+ /**
+@@ -1233,6 +1262,133 @@
+ 		bq256xx_update_input_current(bq, vbus_stat);
+ }
+ 
++static enum bq256xx_temp_zone bq256xx_zone_at(int temp)
++{
++	if (temp < BQ256XX_TEMP_MIN || temp >= BQ256XX_TEMP_MAX)
++		return BQ256XX_TZ_STOP;
++	if (temp < BQ256XX_TEMP_COOL || temp >= BQ256XX_TEMP_WARM)
++		return BQ256XX_TZ_LIMITED;
++	return BQ256XX_TZ_NORMAL;
++}
++
++static enum bq256xx_temp_zone bq256xx_next_zone(enum bq256xx_temp_zone cur,
++						int temp)
++{
++	enum bq256xx_temp_zone zone = bq256xx_zone_at(temp);
++
++	if (zone >= cur)
++		return zone;
++
++	/* Relaxing: require the hysteresis margin away from the limit */
++	if (temp < (BQ256XX_TEMP_COOL + BQ256XX_TEMP_WARM) / 2)
++		zone = bq256xx_zone_at(temp - BQ256XX_TEMP_HYST);
++	else
++		zone = bq256xx_zone_at(temp + BQ256XX_TEMP_HYST);
++
++	return min(zone, cur);
++}
++
++/* The fuel gauge: the battery supply that monitors the same battery node */
++static int bq256xx_match_battery(struct power_supply *psy, void *data)
++{
++	struct bq256xx_device *bq = data;
++	struct device_node *np;
++	bool match;
++
++	if (psy->desc->type != POWER_SUPPLY_TYPE_BATTERY)
++		return 0;
++
++	np = of_parse_phandle(psy->dev.of_node, "monitored-battery", 0);
++	match = np && np == bq->battery_np;
++	of_node_put(np);
++	if (!match)
++		return 0;
++
++	get_device(&psy->dev);
++	bq->battery = psy;
++	return 1;
++}
++
++static void bq256xx_temp_work(struct work_struct *work)
++{
++	struct bq256xx_device *bq = container_of(to_delayed_work(work),
++						 struct bq256xx_device,
++						 temp_work);
++	union power_supply_propval val;
++	enum bq256xx_temp_zone zone;
++	bool online;
++	int ret;
++
++	mutex_lock(&bq->lock);
++	online = bq->state.online;
++	mutex_unlock(&bq->lock);
++
++	/* hw_init() not done yet: it schedules us again */
++	if (!bq->vbatreg_normal)
++		return;
++
++	if (!bq->battery)
++		power_supply_for_each_psy(bq, bq256xx_match_battery);
++	if (!bq->battery)
++		goto out;
++
++	ret = power_supply_get_property(bq->battery, POWER_SUPPLY_PROP_TEMP,
++					&val);
++	if (ret) {
++		dev_warn_ratelimited(bq->dev, "no battery temperature: %d\n",
++				     ret);
++		goto out;
++	}
++
++	zone = bq256xx_next_zone(bq->temp_zone, val.intval);
++	if (zone == bq->temp_zone)
++		goto out;
++
++	switch (zone) {
++	case BQ256XX_TZ_NORMAL:
++		ret = bq->chip_info->bq256xx_set_vbatreg(bq, bq->vbatreg_normal);
++		break;
++	case BQ256XX_TZ_LIMITED:
++		ret = bq->chip_info->bq256xx_set_vbatreg(bq,
++				min(bq->vbatreg_normal, BQ256XX_TEMP_VBATREG_uV));
++		break;
++	case BQ256XX_TZ_STOP:
++		ret = 0;
++		break;
++	}
++	if (!ret)
++		ret = bq->chip_info->bq256xx_set_charge_type(bq,
++				zone == BQ256XX_TZ_STOP ?
++				POWER_SUPPLY_CHARGE_TYPE_NONE :
++				POWER_SUPPLY_CHARGE_TYPE_FAST);
++	if (ret) {
++		dev_err(bq->dev, "failed to apply temperature limits: %d\n", ret);
++		goto out;
++	}
++
++	dev_info(bq->dev, "battery at %d.%d degC: %s\n",
++		 val.intval / 10, abs(val.intval % 10),
++		 zone == BQ256XX_TZ_STOP ? "charging stopped" :
++		 zone == BQ256XX_TZ_LIMITED ? "charging up to 4.2 V" :
++		 "normal charging");
++	bq->temp_zone = zone;
++	power_supply_changed(bq->charger);
++
++out:
++	if (online)
++		schedule_delayed_work(&bq->temp_work,
++				      msecs_to_jiffies(BQ256XX_TEMP_POLL_MS));
++}
++
++static void bq256xx_put_battery(void *data)
++{
++	struct bq256xx_device *bq = data;
++
++	if (bq->battery)
++		power_supply_put(bq->battery);
++	of_node_put(bq->battery_np);
++}
++
+ static irqreturn_t bq256xx_irq_handler_thread(int irq, void *private)
+ {
+ 	struct bq256xx_device *bq = private;
+@@ -1253,6 +1409,9 @@
+ 	bq->state = state;
+ 	mutex_unlock(&bq->lock);
+ 
++	if (state.online)
++		mod_delayed_work(system_wq, &bq->temp_work, 0);
++
+ 	power_supply_changed(bq->charger);
+ 
+ irq_out:
+@@ -1720,6 +1879,7 @@
+ 	ret = bq->chip_info->bq256xx_set_vbatreg(bq, vbatreg);
+ 	if (ret)
+ 		return ret;
++	bq->vbatreg_normal = vbatreg;
+ 
+ 	/* Bootloaders (Motorola ABL) may hand over with charging disabled */
+ 	ret = bq->chip_info->bq256xx_set_charge_type(bq,
+@@ -1839,6 +1999,16 @@
+ 		return ret;
+ 	}
+ 
++	/* Before the IRQ, so that it is freed before the work is cancelled */
++	bq->battery_np = of_parse_phandle(dev->of_node, "monitored-battery", 0);
++	ret = devm_add_action_or_reset(dev, bq256xx_put_battery, bq);
++	if (ret)
++		return ret;
++	ret = devm_delayed_work_autocancel(dev, &bq->temp_work,
++					   bq256xx_temp_work);
++	if (ret)
++		return ret;
++
+ 	if (client->irq) {
+ 		ret = devm_request_threaded_irq(dev, client->irq, NULL,
+ 						bq256xx_irq_handler_thread,
+@@ -1862,6 +2032,9 @@
+ 	if (!ret)
+ 		bq256xx_update_input_current(bq, bq->state.vbus_stat);
+ 
++	if (bq->battery_np)
++		schedule_delayed_work(&bq->temp_work, 0);
++
+ 	return 0;
+ }
+ 
