@@ -133,6 +133,12 @@ tools/flash-slot-a.sh --rootfs     # boot/vendor_boot/dtbo/vbmeta of slot A + us
 fastboot reboot
 ```
 
+The port uses **OpenRC** (`pmbootstrap config service_manager openrc`).
+Phosh supports both init systems; as of 2026-11 the systemd extra repo's
+`systemd`/`systemd-udevd` 262.2-r0 still ship pre-bin-merge `/bin` and `/sbin`
+symlinks that clash with the merged rootfs ("failed to commit usr/bin/udevadm"),
+so a systemd install aborts. `boot_size` must be 512 MiB.
+
 `--rootfs` writes the root filesystem to **userdata, wiping Android's data**
 (the script asks you to type `wipe userdata`). Without it only slot A's boot
 partitions are flashed. LineageOS/Android on slot B is never touched; go back

@@ -22,6 +22,8 @@ git clone <this repo> hawao-mainline && cd hawao-mainline
 tools/fw/make-firmware-pkg.sh <fw-dump> /path/to/pmaports  # firmware from YOUR phone
 tools/setup-pmaports.sh /path/to/pmaports   # copy the packages in
 pmbootstrap init                           # device: motorola-hawao, pick a UI
+pmbootstrap config service_manager openrc  # see docs/PORTING.md §5
+pmbootstrap config boot_size 512
 tools/nura-install.sh                      # build, install, flash (wipes userdata)
 ```
 
