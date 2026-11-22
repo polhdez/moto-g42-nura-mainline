@@ -1,0 +1,306 @@
+From: postmarketOS hawao port
+Subject: [PATCH] power: supply: add Silicon Mitus SM5602 fuel gauge driver
+
+Read-only driver for the SM5602 fuel gauge in the Moto G42. The bootloader
+and Android configure the gauge with the battery model, and it keeps that
+state while the battery stays connected (FG_OP_STATUS bit 4), so reading
+SOC, voltage, OCV, current and cycle count is enough. Register layout and
+conversions come from Motorola's downstream sm5602_fg_mmi driver.
+---
+diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
+index f0ede1cec..2de7d3ad1 100644
+--- a/drivers/power/supply/Kconfig
++++ b/drivers/power/supply/Kconfig
+@@ -283,6 +283,15 @@ config BATTERY_WM97XX
+ 	help
+ 	  Say Y to enable support for battery measured by WM97xx aux port.
+ 
++config BATTERY_SM5602
++	tristate "Silicon Mitus SM5602 fuel gauge"
++	depends on I2C
++	select REGMAP_I2C
++	help
++	  Read-only driver for the Silicon Mitus SM5602 fuel gauge, which is
++	  used in Motorola phones such as the Moto G42. The gauge has to be
++	  configured already (by the bootloader or Android).
++
+ config BATTERY_SBS
+ 	tristate "SBS Compliant gas gauge"
+ 	depends on I2C
+diff --git a/drivers/power/supply/Makefile b/drivers/power/supply/Makefile
+index 31fe4a145..59f853187 100644
+--- a/drivers/power/supply/Makefile
++++ b/drivers/power/supply/Makefile
+@@ -47,6 +47,7 @@ obj-$(CONFIG_BATTERY_INTEL_DC_TI) += intel_dc_ti_battery.o
+ obj-$(CONFIG_BATTERY_IPAQ_MICRO) += ipaq_micro_battery.o
+ obj-$(CONFIG_BATTERY_WM97XX)	+= wm97xx_battery.o
+ obj-$(CONFIG_BATTERY_SBS)	+= sbs-battery.o
++obj-$(CONFIG_BATTERY_SM5602)	+= sm5602_fg.o
+ obj-$(CONFIG_CHARGER_SBS)	+= sbs-charger.o
+ obj-$(CONFIG_MANAGER_SBS)	+= sbs-manager.o
+ obj-$(CONFIG_BATTERY_BQ27XXX)	+= bq27xxx_battery.o
+diff --git a/drivers/power/supply/sm5602_fg.c b/drivers/power/supply/sm5602_fg.c
+new file mode 100644
+index 000000000..c450de59b
+--- /dev/null
++++ b/drivers/power/supply/sm5602_fg.c
+@@ -0,0 +1,259 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Silicon Mitus SM5602 fuel gauge
++ *
++ * Read-only driver: the gauge is configured with the battery model by the
++ * bootloader/Android and keeps that state as long as the battery is
++ * connected (FG_OP_STATUS bit 4). We only read it out. Register layout and
++ * conversions from Motorola's downstream sm5602_fg_mmi driver.
++ */
++
++#include <linux/bits.h>
++#include <linux/i2c.h>
++#include <linux/module.h>
++#include <linux/mod_devicetable.h>
++#include <linux/power_supply.h>
++#include <linux/regmap.h>
++
++#define SM5602_REG_DEVICE_ID	0x00
++#define SM5602_REG_SOC		0x05
++#define SM5602_REG_OCV		0x06
++#define SM5602_REG_VOLTAGE	0x07
++#define SM5602_REG_CURRENT	0x08
++#define SM5602_REG_TEMP_IN	0x09
++#define SM5602_REG_SOC_CYCLE	0x0b
++#define SM5602_REG_FG_OP_STATUS	0x11
++
++#define SM5602_SIGN		BIT(15)
++#define SM5602_OP_INITIALIZED	BIT(4)
++#define SM5602_CYCLE_MASK	GENMASK(8, 0)
++
++struct sm5602_fg {
++	struct device *dev;
++	struct regmap *regmap;
++	struct power_supply *psy;
++	struct power_supply_battery_info *bat;
++	u32 rsense_mohm;
++};
++
++static int sm5602_read(struct sm5602_fg *fg, unsigned int reg, unsigned int *val)
++{
++	int ret = regmap_read(fg->regmap, reg, val);
++
++	if (ret)
++		dev_err_ratelimited(fg->dev, "read of 0x%02x failed: %d\n", reg, ret);
++	return ret;
++}
++
++static int sm5602_sign(unsigned int raw, int magnitude)
++{
++	return (raw & SM5602_SIGN) ? -magnitude : magnitude;
++}
++
++/* SOC/OCV/voltage share one format; returns permille or microvolts */
++static int sm5602_get_soc_permille(struct sm5602_fg *fg, int *permille)
++{
++	unsigned int raw;
++	int ret = sm5602_read(fg, SM5602_REG_SOC, &raw);
++
++	if (ret)
++		return ret;
++	/* bits 14..8 integer percent, bits 7..0 fraction (1/256) */
++	*permille = sm5602_sign(raw, ((raw >> 8) & 0x7f) * 10 + (raw & 0xff) * 10 / 256);
++	return 0;
++}
++
++static int sm5602_get_voltage_uv(struct sm5602_fg *fg, unsigned int reg, int *uv)
++{
++	unsigned int raw;
++	int ret = sm5602_read(fg, reg, &raw);
++
++	if (ret)
++		return ret;
++	/* 2.7 V offset, 1800 mV per 19622 counts */
++	*uv = (2700 + sm5602_sign(raw, 1800 * (raw & 0x7fff) / 19622)) * 1000;
++	return 0;
++}
++
++/* Positive while charging, negative while discharging */
++static int sm5602_get_current_ua(struct sm5602_fg *fg, int *ua)
++{
++	unsigned int raw;
++	int ret = sm5602_read(fg, SM5602_REG_CURRENT, &raw);
++
++	if (ret)
++		return ret;
++	*ua = sm5602_sign(raw, (raw & 0x7fff) * 1250 / 511 * 1000 / fg->rsense_mohm);
++	return 0;
++}
++
++static int sm5602_get_status(struct sm5602_fg *fg, int *status)
++{
++	int ua, permille, ret;
++
++	ret = sm5602_get_current_ua(fg, &ua);
++	if (ret)
++		return ret;
++	ret = sm5602_get_soc_permille(fg, &permille);
++	if (ret)
++		return ret;
++
++	if (ua > 20000)
++		*status = POWER_SUPPLY_STATUS_CHARGING;
++	else if (permille >= 1000)
++		*status = POWER_SUPPLY_STATUS_FULL;
++	else if (ua < -20000)
++		*status = POWER_SUPPLY_STATUS_DISCHARGING;
++	else
++		*status = POWER_SUPPLY_STATUS_NOT_CHARGING;
++	return 0;
++}
++
++static int sm5602_get_property(struct power_supply *psy,
++			       enum power_supply_property psp,
++			       union power_supply_propval *val)
++{
++	struct sm5602_fg *fg = power_supply_get_drvdata(psy);
++	unsigned int raw;
++	int ret = 0;
++
++	switch (psp) {
++	case POWER_SUPPLY_PROP_STATUS:
++		ret = sm5602_get_status(fg, &val->intval);
++		break;
++	case POWER_SUPPLY_PROP_PRESENT:
++		val->intval = 1;
++		break;
++	case POWER_SUPPLY_PROP_TECHNOLOGY:
++		val->intval = POWER_SUPPLY_TECHNOLOGY_LION;
++		break;
++	case POWER_SUPPLY_PROP_CAPACITY:
++		ret = sm5602_get_soc_permille(fg, &val->intval);
++		val->intval = clamp(DIV_ROUND_CLOSEST(val->intval, 10), 0, 100);
++		break;
++	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
++		ret = sm5602_get_voltage_uv(fg, SM5602_REG_VOLTAGE, &val->intval);
++		break;
++	case POWER_SUPPLY_PROP_VOLTAGE_OCV:
++		ret = sm5602_get_voltage_uv(fg, SM5602_REG_OCV, &val->intval);
++		break;
++	case POWER_SUPPLY_PROP_CURRENT_NOW:
++		ret = sm5602_get_current_ua(fg, &val->intval);
++		break;
++	case POWER_SUPPLY_PROP_CYCLE_COUNT:
++		ret = sm5602_read(fg, SM5602_REG_SOC_CYCLE, &raw);
++		val->intval = raw & SM5602_CYCLE_MASK;
++		break;
++	case POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN:
++		if (fg->bat->charge_full_design_uah <= 0)
++			return -ENODATA;
++		val->intval = fg->bat->charge_full_design_uah;
++		break;
++	case POWER_SUPPLY_PROP_VOLTAGE_MAX_DESIGN:
++		if (fg->bat->voltage_max_design_uv <= 0)
++			return -ENODATA;
++		val->intval = fg->bat->voltage_max_design_uv;
++		break;
++	default:
++		return -EINVAL;
++	}
++
++	return ret;
++}
++
++static const enum power_supply_property sm5602_properties[] = {
++	POWER_SUPPLY_PROP_STATUS,
++	POWER_SUPPLY_PROP_PRESENT,
++	POWER_SUPPLY_PROP_TECHNOLOGY,
++	POWER_SUPPLY_PROP_CAPACITY,
++	POWER_SUPPLY_PROP_VOLTAGE_NOW,
++	POWER_SUPPLY_PROP_VOLTAGE_OCV,
++	POWER_SUPPLY_PROP_CURRENT_NOW,
++	POWER_SUPPLY_PROP_CYCLE_COUNT,
++	POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN,
++	POWER_SUPPLY_PROP_VOLTAGE_MAX_DESIGN,
++};
++
++static const struct power_supply_desc sm5602_desc = {
++	.name = "sm5602-battery",
++	.type = POWER_SUPPLY_TYPE_BATTERY,
++	.properties = sm5602_properties,
++	.num_properties = ARRAY_SIZE(sm5602_properties),
++	.get_property = sm5602_get_property,
++};
++
++static const struct regmap_config sm5602_regmap_config = {
++	.reg_bits = 8,
++	.val_bits = 16,
++	.val_format_endian = REGMAP_ENDIAN_LITTLE,
++	.max_register = 0xff,
++};
++
++static int sm5602_probe(struct i2c_client *client)
++{
++	struct power_supply_config cfg = {};
++	struct device *dev = &client->dev;
++	struct sm5602_fg *fg;
++	unsigned int id, op;
++	int ret;
++
++	fg = devm_kzalloc(dev, sizeof(*fg), GFP_KERNEL);
++	if (!fg)
++		return -ENOMEM;
++	fg->dev = dev;
++
++	fg->regmap = devm_regmap_init_i2c(client, &sm5602_regmap_config);
++	if (IS_ERR(fg->regmap))
++		return dev_err_probe(dev, PTR_ERR(fg->regmap), "regmap init failed\n");
++
++	ret = regmap_read(fg->regmap, SM5602_REG_DEVICE_ID, &id);
++	if (ret)
++		return dev_err_probe(dev, ret, "no response from the gauge\n");
++
++	ret = regmap_read(fg->regmap, SM5602_REG_FG_OP_STATUS, &op);
++	if (ret)
++		return dev_err_probe(dev, ret, "failed to read status\n");
++	if (!(op & SM5602_OP_INITIALIZED))
++		dev_warn(dev, "gauge not initialized (op status 0x%04x), values may be off\n", op);
++
++	/* Current divisor as downstream uses it for "sm,rsns = <0>" (Moto G42) */
++	fg->rsense_mohm = 5;
++
++	cfg.drv_data = fg;
++	cfg.fwnode = dev_fwnode(dev);
++	fg->psy = devm_power_supply_register(dev, &sm5602_desc, &cfg);
++	if (IS_ERR(fg->psy))
++		return dev_err_probe(dev, PTR_ERR(fg->psy), "failed to register power supply\n");
++
++	ret = power_supply_get_battery_info(fg->psy, &fg->bat);
++	if (ret)
++		return dev_err_probe(dev, ret, "missing monitored-battery\n");
++
++	dev_info(dev, "SM5602 (id 0x%04x, op status 0x%04x)\n", id, op);
++	return 0;
++}
++
++static const struct of_device_id sm5602_of_match[] = {
++	{ .compatible = "siliconmitus,sm5602" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, sm5602_of_match);
++
++static const struct i2c_device_id sm5602_id[] = {
++	{ "sm5602" },
++	{ }
++};
++MODULE_DEVICE_TABLE(i2c, sm5602_id);
++
++static struct i2c_driver sm5602_driver = {
++	.driver = {
++		.name = "sm5602-fg",
++		.of_match_table = sm5602_of_match,
++	},
++	.probe = sm5602_probe,
++	.id_table = sm5602_id,
++};
++module_i2c_driver(sm5602_driver);
++
++MODULE_DESCRIPTION("Silicon Mitus SM5602 fuel gauge");
++MODULE_LICENSE("GPL");

@@ -128,6 +128,10 @@ the phone boot-loops (and after a few loops lands in Qualcomm EDL, see §6).
   The DTS also matches Android's layout: `rmtfs_mem` sits at the stock
   address (2 MiB at 0xfb101000 with guard pages), and IPA is enabled with
   `ipa_fws.mbn`.
+* **Slot A must be marked successful.** Without qbootctl's `-m` service,
+  every boot uses up one of ABL's retries, and a few resets in a row make it
+  mark slot A unbootable and fall back to LineageOS recovery. The device
+  package depends on `soc-qcom-qbootctl`, which enables the service.
 * **GLINK deadlock (patch 0004).** The fork's `qcom_glink_destroy_ept()`
   unregisters the channel's rpmsg device. Mainline doesn't do that.
   `rpmsg_wwan_ctrl` destroys its endpoint when the AT port is closed, while
@@ -223,6 +227,7 @@ output.
 | WiFi (WCN3988) | ✅ | 2.4 + 5 GHz; MAC is random until bootmac runs (§3) |
 | Bluetooth (WCN3988) | ❌ | |
 | Modem | 🟡 | remoteproc + IPA running; no ModemManager stack yet |
-| Charging / battery | ❌ | SGM41542, SM5602, SGM7220 need drivers |
+| Battery level | ✅ | SM5602 fuel gauge (patch 0005), read-only: Android/ABL configure it |
+| Charging | ❌ | SGM41542 charger + SGM7220 Type-C need drivers; the phone discharges on USB |
 | Audio | ❌ | AW882xx amps, LPASS |
 | Cameras, fingerprint, sensors | ❌ | |

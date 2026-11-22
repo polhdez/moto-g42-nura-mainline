@@ -2,7 +2,7 @@
 # Kernel for the Motorola Moto G42 (hawao), based on the sm6225-mainline fork
 pkgname=linux-motorola-hawao
 pkgver=7.2.1
-pkgrel=5
+pkgrel=6
 pkgdesc="Motorola Moto G42 mainline kernel (sm6225-mainline fork)"
 arch="aarch64"
 _carch="arm64"
@@ -38,6 +38,7 @@ source="
 	0002-arm64-dts-qcom-add-Motorola-Moto-G42-hawao.patch
 	0003-soc-qcom-match-qcom-khaje-root-compatible.patch
 	0004-rpmsg-glink-dont-unregister-rpdev-on-destroy_ept.patch
+	0005-power-supply-add-SM5602-fuel-gauge-driver.patch
 	$_config
 	"
 builddir="$srcdir/$_repository-$_commit"
@@ -78,8 +79,9 @@ package() {
 sha512sums="
 f8b9677542b1d477401d0cb2c2f3586898fc8490ca084b113172cb44d2a78b9e67192b6b1d92033ad939fcf0c260fb23de011f6aea9684e4e3d95c313f700d1a  linux-motorola-hawao-f5a976a8334c7563137352eaafe8d49a2a3b8c6a.tar.gz
 ff41ff4337cb7438166dc46c7e674708127225d48715f2872e3ac264e66a5a758c830e43ad34e2759236b00d8a064ef6d165432acc71dc4c408a1be054b1e953  0001-arm64-allow-extending-the-bootloader-command-line.patch
-226a4d7e4222d0b5bda42e3790411da0336dc2c74bf588745e5ec5e99f03650c2c7c97841ce9ca2327a4d1e4ef54e35a55c05c4adebd155cb0a21c6ba6773503  0002-arm64-dts-qcom-add-Motorola-Moto-G42-hawao.patch
+39c338a3eb6f8453606aa3804bd2f43c19b24aad4b6a17b64ebf07a1fb66336701608ecb46837e147a42e169f3a2cb4fdd172d11f8c7a8d4e605dd98e19427e6  0002-arm64-dts-qcom-add-Motorola-Moto-G42-hawao.patch
 3d821585e4d42d6cbb24d953361611642c7c2138d2e653980933c268747c4709766db08b3174c4aa28df91d7f4569a332bacd65ce6bb8dd4853116a96f9304bb  0003-soc-qcom-match-qcom-khaje-root-compatible.patch
 a6aea4f0dcbc1849733b736dda4d013eedcffd2fb88df813b5eda77fc1b3fa18c731b09803911cd835688152aab69ce1d97b91e662871b30e89f1036395c9fe2  0004-rpmsg-glink-dont-unregister-rpdev-on-destroy_ept.patch
-c15c7fb67d057ec5e98b3e27f1ebc35a9b64488c0a2af1808a298838e890f8a24f5525821a59f50166e2d6421c71b216646ae7d13238d98de0d45ef4b9aac8a0  config-motorola-hawao.aarch64
+d575de9d260301f1d1246fbbe0ea8d2a0b0bf44ff02e2f7b569a780259660d8c8246cb9fcf2d789960e5676a00ea22f2aa7c7161cfbc0468d9e30681ec5e1656  0005-power-supply-add-SM5602-fuel-gauge-driver.patch
+4b1f5b2f0782ebfe8d76d55eaff004e3e3a109abf7edfe9e606dcda7a789a048021662c1232c9f2a255302280f6c88ff3320cfb46bcc1744048256b80b9ea92f  config-motorola-hawao.aarch64
 "

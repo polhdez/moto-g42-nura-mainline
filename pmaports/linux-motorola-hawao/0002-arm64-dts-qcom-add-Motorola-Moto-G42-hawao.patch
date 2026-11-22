@@ -15,10 +15,10 @@ index 1707cc333..48af7c8f9 100644
  dtb-$(CONFIG_ARCH_QCOM)	+= sm7125-xiaomi-curtana.dtb
 diff --git a/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts b/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts
 new file mode 100644
-index 000000000..74824ac32
+index 000000000..56615aed4
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts
-@@ -0,0 +1,472 @@
+@@ -0,0 +1,491 @@
 +// SPDX-License-Identifier: (GPL-2.0+ OR BSD-3-Clause)
 +/*
 + * Motorola Moto G42 (hawao)
@@ -131,6 +131,14 @@ index 000000000..74824ac32
 +		};
 +	};
 +
++	/* Motorola ND50, 5000 mAh (stock sm5602-nd50-* battery profiles) */
++	battery: battery {
++		compatible = "simple-battery";
++		charge-full-design-microamp-hours = <5000000>;
++		voltage-max-design-microvolt = <4450000>;
++		voltage-min-design-microvolt = <3400000>;
++	};
++
 +	gpio-keys {
 +		compatible = "gpio-keys";
 +		pinctrl-names = "default";
@@ -169,6 +177,17 @@ index 000000000..74824ac32
 +
 +&gpi_dma0 {
 +	status = "okay";
++};
++
++/* Fuel gauge: Silicon Mitus SM5602 at 0x71 (stock: i2c@4a80000) */
++&i2c0 {
++	status = "okay";
++
++	fuel-gauge@71 {
++		compatible = "siliconmitus,sm5602";
++		reg = <0x71>;
++		monitored-battery = <&battery>;
++	};
 +};
 +
 +/* Touchscreen: FocalTech FT3519 on-cell, powered together with the panel */
