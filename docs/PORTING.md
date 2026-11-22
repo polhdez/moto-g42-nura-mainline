@@ -179,6 +179,28 @@ the phone boot-loops (and after a few loops lands in Qualcomm EDL, see §6).
   next write: PIN accepted, then a black screen. The temp package
   (pkgrel 5, above Alpine's r4) clamps the message; drop it once the fix
   is upstream.
+- **Speaker/earpiece: the MI2S data pads are TLMM eGPIOs (patches 0010,
+  0011).** The two AW88261 amps (0x34 bottom speaker, 0x35 earpiece, i2c1)
+  sit on primary MI2S through LPI gpio6-9 (i2s1), like stock (RX on SD0,
+  amp feedback on SD1). The amps locked onto BCLK/WS but played nothing.
+  The stock kernel driven the same way, with raw PCM and no HAL, played
+  fine, and the amp registers matched. The cause: LPI gpio8/9 are
+  physically **TLMM pins 100/101** (eGPIO). They come up owned by the TLMM
+  (ctl bit 12 `egpio_enable` set, 0x964000/0x965000 = 0x1800), so LPASS
+  could not drive them. In GPIO mode the pad read back 0 even when driven
+  high. The `egpio` mux hands them to LPASS. Setting it once at boot is not
+  enough: something takes them back after boot (seen around modem start,
+  cause unknown). So the machine driver selects a `mi2s-active` pin state
+  on every primary MI2S stream start and `mi2s-sleep` at the end (0011),
+  as the downstream bengal driver does. The `motorola,hawao-sndcard`
+  compatible also gets 24-bit samples in 32-bit slots (64fs BCLK) like
+  stock. Patch 0010 fixes the q6afe LPASS core HW vote: rejected votes
+  timed out, the client handle was lost, and the DSP rejects votes for a
+  few seconds after boot, so it retries.
+  Test: `PRI_MI2S_RX Audio Mixer MultiMedia1` = 1, play to `hw:0,0`.
+  Mainline doesn't run the Awinic DSP speaker-boost algorithm, so the bottom
+  speaker is quieter than on Android. LPI gpio16 also can't drive high, so
+  it is probably another TLMM-owned eGPIO.
 
 ## 4. Repository layout
 
@@ -267,5 +289,6 @@ output.
 | Modem | 🟡 | remoteproc + IPA running; no ModemManager stack yet |
 | Battery level | ✅ | SM5602 fuel gauge (patch 0005), read-only: Android/ABL configure it |
 | Charging | ✅ | SGM41542 via `bq256xx` (patch 0006): 1.0 A / 4.35 V, input capped at 500 mA until the SGM7220 Type-C chip has a driver |
-| Audio | ❌ | AW882xx amps, LPASS |
+| Audio: speaker + earpiece | 🟡 | AW88261 amps on primary MI2S (patches 0010, 0011, §3); no UCM profile yet, bottom speaker quieter than Android |
+| Audio: headphone jack, mics | ❌ | WCD937x + RX/TX/VA macros, template in `sm6225-xiaomi-spesn.dts` |
 | Cameras, fingerprint, sensors | ❌ | |

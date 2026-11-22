@@ -15,10 +15,10 @@ index 1707cc333..48af7c8f9 100644
  dtb-$(CONFIG_ARCH_QCOM)	+= sm7125-xiaomi-curtana.dtb
 diff --git a/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts b/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts
 new file mode 100644
-index 000000000..b807e7ccc
+index 000000000..3b68a93d3
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts
-@@ -0,0 +1,556 @@
+@@ -0,0 +1,709 @@
 +// SPDX-License-Identifier: (GPL-2.0+ OR BSD-3-Clause)
 +/*
 + * Motorola Moto G42 (hawao)
@@ -31,6 +31,8 @@ index 000000000..b807e7ccc
 +
 +#include <dt-bindings/gpio/gpio.h>
 +#include <dt-bindings/input/input.h>
++#include <dt-bindings/sound/qcom,q6afe.h>
++#include <dt-bindings/sound/qcom,q6asm.h>
 +#include "sm6225.dtsi"
 +#include "pm6125.dtsi"
 +
@@ -105,6 +107,75 @@ index 000000000..b807e7ccc
 +		};
 +	};
 +
++	/*
++	 * Speakers: two AW88261 smart amps (bottom speaker + earpiece) on
++	 * primary MI2S, which the stock card wires to the LPI i2s1 pins.
++	 */
++	sound {
++		compatible = "motorola,hawao-sndcard", "qcom,qrb4210-rb2-sndcard";
++		model = "Motorola-Moto-G42";
++		pinctrl-0 = <&lpi_i2s1_active &lpass_i2s1_egpio>;
++		pinctrl-1 = <&lpi_i2s1_active &lpass_i2s1_egpio>;
++		pinctrl-2 = <&lpi_i2s1_active &lpass_i2s1_tlmm>;
++		pinctrl-names = "default", "mi2s-active", "mi2s-sleep";
++
++		mm1-dai-link {
++			link-name = "MultiMedia1";
++
++			cpu {
++				sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA1>;
++			};
++		};
++
++		mm2-dai-link {
++			link-name = "MultiMedia2";
++
++			cpu {
++				sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA2>;
++			};
++		};
++
++		mm3-dai-link {
++			link-name = "MultiMedia3";
++
++			cpu {
++				sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA3>;
++			};
++		};
++
++		speaker-dai-link {
++			link-name = "Speaker Playback";
++
++			cpu {
++				sound-dai = <&q6afedai PRIMARY_MI2S_RX>;
++			};
++
++			platform {
++				sound-dai = <&q6routing>;
++			};
++
++			codec {
++				sound-dai = <&speaker_amp>, <&earpiece_amp>;
++			};
++		};
++
++		speaker-fb-dai-link {
++			link-name = "Speaker Feedback";
++
++			cpu {
++				sound-dai = <&q6afedai PRIMARY_MI2S_TX>;
++			};
++
++			platform {
++				sound-dai = <&q6routing>;
++			};
++
++			codec {
++				sound-dai = <&speaker_amp>;
++			};
++		};
++	};
++
 +	/* Motorola ND50, 5000 mAh (stock sm5602-nd50-* battery profiles) */
 +	battery: battery {
 +		compatible = "simple-battery";
@@ -139,6 +210,23 @@ index 000000000..b807e7ccc
 +};
 +
 +&tlmm {
++	/*
++	 * TLMM 100/101 are the physical pads behind LPI gpio8/9 (PRI MI2S
++	 * SD0/SD1). They come up owned by the TLMM. Without the egpio mux the
++	 * LPASS island cannot drive them, so the amps get no data.
++	 */
++	lpass_i2s1_egpio: lpass-i2s1-egpio-state {
++		pins = "gpio100", "gpio101";
++		function = "egpio";
++	};
++
++	lpass_i2s1_tlmm: lpass-i2s1-tlmm-state {
++		pins = "gpio100", "gpio101";
++		function = "gpio";
++		bias-pull-down;
++		input-enable;
++	};
++
 +	panel_default: panel-default-state {
 +		te-pins {
 +			pins = "gpio81";
@@ -211,6 +299,26 @@ index 000000000..b807e7ccc
 + */
 +&i2c1 {
 +	status = "okay";
++
++	/* Stock "aw882xx_smartpa@34", sound-channel 0 */
++	speaker_amp: audio-codec@34 {
++		compatible = "awinic,aw88261";
++		reg = <0x34>;
++		#sound-dai-cells = <0>;
++		awinic,audio-channel = <0>;
++		firmware-name = "aw882xx_pid_2113_acf.bin";
++		sound-name-prefix = "Speaker";
++	};
++
++	/* Stock "aw882xx_recv_smartpa@35", sound-channel 1 */
++	earpiece_amp: audio-codec@35 {
++		compatible = "awinic,aw88261";
++		reg = <0x35>;
++		#sound-dai-cells = <0>;
++		awinic,audio-channel = <1>;
++		firmware-name = "aw882xx_pid_2113_acf.bin";
++		sound-name-prefix = "Earpiece";
++	};
 +
 +	charger@3b {
 +		compatible = "ti,bq25601";
@@ -547,6 +655,51 @@ index 000000000..b807e7ccc
 +	zap-shader {
 +		firmware-name = "qcom/sm6225/motorola/hawao/a610_zap.mbn";
 +	};
++};
++
++&lpass_tlmm {
++	lpi_i2s1_active: lpi-i2s1-active-state {
++		sck-pins {
++			pins = "gpio6";
++			function = "i2s1_clk";
++			drive-strength = <8>;
++			bias-disable;
++			output-high;
++		};
++
++		ws-pins {
++			pins = "gpio7";
++			function = "i2s1_ws";
++			drive-strength = <8>;
++			bias-disable;
++			output-high;
++		};
++
++		data-pins {
++			pins = "gpio8", "gpio9";
++			function = "i2s1_data";
++			drive-strength = <8>;
++			bias-disable;
++		};
++	};
++};
++
++/* Primary MI2S: SD0 to the amps */
++&q6afedai {
++	dai@16 {
++		reg = <PRIMARY_MI2S_RX>;
++		qcom,sd-lines = <0>;
++	};
++
++	dai@17 {
++		reg = <PRIMARY_MI2S_TX>;
++		qcom,sd-lines = <1>;
++	};
++};
++
++&remoteproc_adsp {
++	firmware-name = "qcom/sm6225/motorola/hawao/adsp.mbn";
++	status = "okay";
 +};
 +
 +&remoteproc_mpss {
