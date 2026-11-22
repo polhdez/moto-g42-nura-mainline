@@ -5,6 +5,9 @@
 #   tools/flash-slot-a.sh            boot, vendor_boot, dtbo, vbmeta only
 #   tools/flash-slot-a.sh --rootfs   ...and the rootfs to userdata (WIPES Android data)
 #
+# Writing userdata goes through fastbootd in slot B's recovery (LineageOS):
+# Motorola's bootloader refuses "fastboot flash userdata".
+#
 # Images are taken from $EXPORT (default /tmp/postmarketOS-export).
 set -e
 EXPORT=${EXPORT:-/tmp/postmarketOS-export}
@@ -28,12 +31,19 @@ if [ "$1" = "--rootfs" ]; then
 fi
 
 fastboot --set-active=a
-# Erase first: a smaller image would otherwise leave a stale AVB footer behind
-fastboot erase boot_a
-fastboot erase vendor_boot_a
-fastboot erase dtbo_a
-fastboot flash boot_a "$EXPORT/boot.img"
-fastboot flash vendor_boot_a "$EXPORT/vendor_boot.img"
+# A smaller image would leave the previous image's AVB footer at the end of
+# the partition. ABL denies "fastboot erase" and zero images here, so pad
+# each image with an empty footer to the full partition size.
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+for part in boot vendor_boot; do
+	cp "$EXPORT/$part.img" "$tmp/$part.img"
+	size=$(fastboot getvar "partition-size:${part}_a" 2>&1 |
+		sed -n "s/^partition-size:${part}_a: *//p")
+	avbtool add_hash_footer --image "$tmp/$part.img" --partition_name "$part" \
+		--partition_size "$((size))" --algorithm NONE
+	fastboot flash "${part}_a" "$tmp/$part.img"
+done
 fastboot flash dtbo_a "$dtbo"
 # vbmeta with the "verification disabled" flag
 avbtool make_vbmeta_image --flags 2 --padding_size 4096 --output /tmp/hawao-vbmeta.img
@@ -41,7 +51,14 @@ fastboot flash vbmeta_a /tmp/hawao-vbmeta.img
 rm -f /tmp/hawao-vbmeta.img
 
 if [ "$1" = "--rootfs" ]; then
+	fastboot --set-active=b
+	fastboot reboot fastboot
+	echo "Waiting for fastbootd (recovery menu: Advanced > Enter fastboot)..."
+	until fastboot getvar is-userspace 2>&1 | grep -q "is-userspace: yes"; do sleep 1; done
 	fastboot flash userdata "$rootfs"
+	fastboot reboot bootloader
+	until fastboot getvar is-userspace 2>&1 | grep -q "is-userspace: no"; do sleep 1; done
+	fastboot --set-active=a
 fi
 
 echo

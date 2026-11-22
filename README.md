@@ -4,9 +4,10 @@ Port of postmarketOS (Nura) with a **mainline** kernel to the Moto G42
 (XT2233-x, Qualcomm SM6225 "khaje"), based on the
 [sm6225-mainline](https://gitlab.nura.eco/sm6225-mainline) kernel fork (Linux 7.2.1).
 
-It boots to userspace, the display works through simpledrm with a framebuffer
-console on screen, and USB networking is up. Android/LineageOS keeps running from
-slot B, and postmarketOS lives on slot A.
+It installs the standard pmbootstrap way and runs Phosh. The display works
+through simpledrm and USB networking is up. postmarketOS lives on slot A; slot B
+keeps LineageOS's boot partitions, because its recovery's fastbootd is the only
+way to write userdata on this phone.
 
 > ⚠️ Experimental. Flashing the rootfs wipes Android's userdata. You need an
 > unlocked bootloader. If slot A keeps failing, the phone drops to Qualcomm

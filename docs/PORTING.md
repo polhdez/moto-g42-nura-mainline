@@ -5,8 +5,10 @@ Qualcomm **SM6225 / "khaje"**), built on the
 [sm6225-mainline](https://gitlab.nura.eco/sm6225-mainline) kernel fork (Linux 7.2.1).
 
 Status (2026-11-21): **boots mainline to userspace, display works through
-simpledrm, kernel console with penguins on screen, USB networking.** LineageOS
-23.2 stays on slot B; postmarketOS lives on slot A.
+simpledrm, kernel console with penguins on screen, USB networking.**
+2026-11-22: installed the standard pmbootstrap way, **Phosh runs**.
+postmarketOS lives on slot A; slot B keeps LineageOS 23.2's boot partitions,
+whose recovery provides fastbootd for writing userdata (§2, item 7).
 
 ---
 
@@ -76,10 +78,19 @@ the phone boot-loops (and after a few loops lands in Qualcomm EDL, see §6).
 5. **Kernel must be a flat `Image`** (gzip resets on this bootloader family,
    as found by the moto g82/rhodep port).
 6. **Images flashed smaller than the partition leave the old AVB footer**
-   behind; either erase the partition first or add
-   `avbtool add_hash_footer --algorithm NONE --partition_size <size>`.
-   vbmeta_a has the verification-disabled flag.
-7. ABL **rewrites the cmdline**: every `console=` becomes `console=null` and
+   behind. ABL answers `fastboot erase boot_a` with "Permission denied" and
+   rejects images without a boot header ("Preflash validation failed"), so
+   add `avbtool add_hash_footer --algorithm NONE --partition_size <size>`
+   to every boot/vendor_boot image. vbmeta_a has the verification-disabled
+   flag (ABL prints an anti-rollback warning, harmless when unlocked).
+7. **ABL refuses `fastboot flash userdata`** ("flash permission denied").
+   Userspace fastboot works: switch to slot B (LineageOS), `fastboot reboot
+   fastboot`, flash userdata from LineageOS recovery's fastbootd, switch back.
+   Same workaround as motorola-dubai. The other option is writing the image
+   from the phone over USB networking (debug initramfs + `wget | dd`).
+   This phone has no recovery partition: each slot's recovery is inside its
+   own boot/vendor_boot, so **keep LineageOS's boot partitions on slot B**.
+8. ABL **rewrites the cmdline**: every `console=` becomes `console=null` and
    `quiet` is appended. Fixed in the kernel: patch 0001 adds
    `CONFIG_CMDLINE_EXTEND` to arm64 and the config appends
    `console=tty0 loglevel=7` after the bootloader arguments.
@@ -126,11 +137,9 @@ commit `f5a976a8334c7563137352eaafe8d49a2a3b8c6a`. Develop with:
 ```sh
 tools/setup-pmaports.sh            # once: copy packages into your pmaports checkout
 pmbootstrap init                   # device: motorola-hawao
-tools/build-nura.sh                # asks for sudo + the new user's password
-
-# phone in fastboot (hold Vol-Down + Power)
-tools/flash-slot-a.sh --rootfs     # boot/vendor_boot/dtbo/vbmeta of slot A + userdata
-fastboot reboot
+pmbootstrap config service_manager openrc
+pmbootstrap config boot_size 512
+tools/nura-install.sh              # build, install, flash; wipes userdata
 ```
 
 The port uses **OpenRC** (`pmbootstrap config service_manager openrc`).
@@ -139,15 +148,12 @@ Phosh supports both init systems; as of 2026-11 the systemd extra repo's
 symlinks that clash with the merged rootfs ("failed to commit usr/bin/udevadm"),
 so a systemd install aborts. `boot_size` must be 512 MiB.
 
-`--rootfs` writes the root filesystem to **userdata, wiping Android's data**
-(the script asks you to type `wipe userdata`). Without it only slot A's boot
-partitions are flashed. LineageOS/Android on slot B is never touched; go back
-with `fastboot --set-active=b && fastboot reboot`.
-
-Manual equivalent: `fastboot --set-active=a`, `fastboot erase` boot_a,
-vendor_boot_a and dtbo_a (stale AVB footers), then flash `boot.img`,
-`vendor_boot.img`, `dtbo.img` to the `_a` partitions and the rootfs image to
-`userdata`.
+`nura-install.sh` flashes slot A's boot, vendor_boot (with empty AVB footers),
+vbmeta and dtbo from the bootloader, then switches to slot B, enters
+LineageOS recovery's fastbootd, runs `pmbootstrap flasher flash_rootfs`
+there, and switches back to slot A (§2, items 6 and 7).
+`tools/flash-slot-a.sh [--rootfs]` does the same from `pmbootstrap export`
+output.
 
 ## 6. Debugging toolbox
 
