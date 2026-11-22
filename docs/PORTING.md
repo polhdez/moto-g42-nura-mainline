@@ -132,6 +132,20 @@ the phone boot-loops (and after a few loops lands in Qualcomm EDL, see §6).
   every boot uses up one of ABL's retries, and a few resets in a row make it
   mark slot A unbootable and fall back to LineageOS recovery. The device
   package depends on `soc-qcom-qbootctl`, which enables the service.
+* **Charger.** Motorola fits either an SGM41542 (0x3b) or a BQ25890
+  (0x6a) on `i2c1`. This phone has the SGM41542, which is register
+  compatible with the TI BQ25601, so it uses `bq256xx_charger`. ABL hands
+  the charger over with charging disabled (`CHG_CONFIG = 0`). The driver
+  seeded its cache with power-on defaults (`CHG_CONFIG = 1`) and so skipped
+  the write that would enable charging. Patch 0006 does three things:
+  - seeds the cache from the chip and enables charging at init;
+  - programs the battery's limits;
+  - drops the driver's capacity-less "battery" supply, which made UPower
+    show half the real level.
+
+  The current limit is 1.0 A, the value that is safe in every zone of
+  stock's software JEITA table. Full speed (1.25 A from 20 to 45 °C) needs
+  the battery temperature, i.e. the SM5602 thermistor table.
 * **GLINK deadlock (patch 0004).** The fork's `qcom_glink_destroy_ept()`
   unregisters the channel's rpmsg device. Mainline doesn't do that.
   `rpmsg_wwan_ctrl` destroys its endpoint when the AT port is closed, while
@@ -228,6 +242,6 @@ output.
 | Bluetooth (WCN3988) | ❌ | |
 | Modem | 🟡 | remoteproc + IPA running; no ModemManager stack yet |
 | Battery level | ✅ | SM5602 fuel gauge (patch 0005), read-only: Android/ABL configure it |
-| Charging | ❌ | SGM41542 charger + SGM7220 Type-C need drivers; the phone discharges on USB |
+| Charging | ✅ | SGM41542 via `bq256xx` (patch 0006): 1.0 A / 4.35 V, input capped at 500 mA until the SGM7220 Type-C chip has a driver |
 | Audio | ❌ | AW882xx amps, LPASS |
 | Cameras, fingerprint, sensors | ❌ | |

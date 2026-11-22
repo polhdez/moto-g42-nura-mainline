@@ -1,0 +1,209 @@
+From: postmarketOS hawao port
+Subject: [PATCH] power: supply: bq256xx: work with a bootloader-configured charger
+
+The Moto G42's SGM41542 is register compatible with the BQ25601, but
+Motorola's bootloader hands it over already configured and with charging
+disabled (CHG_CONFIG = 0). Three fixes:
+
+- Seed the regmap cache from the chip, not from power-on defaults.
+  Otherwise writes that match a stale default (CHG_CONFIG = 1) are
+  skipped and the charger stays off.
+- Enable charging in hw_init.
+- Program the battery's constant-charge current and voltage limits
+  instead of the chip defaults (2.04 A), which can exceed what the
+  battery allows.
+
+Also drop the separate "bq256xx-battery" supply. It only exposed the two
+limits, which now move to the charger supply. Without a capacity, UPower
+counted it as a second, empty battery and showed half the real charge
+level.
+---
+diff --git a/drivers/power/supply/bq256xx_charger.c b/drivers/power/supply/bq256xx_charger.c
+index 5a6634fde..133ed561e 100644
+--- a/drivers/power/supply/bq256xx_charger.c
++++ b/drivers/power/supply/bq256xx_charger.c
+@@ -210,7 +210,6 @@ enum bq256xx_id {
+  * @regmap: register map structure
+  * @dev: device structure
+  * @charger: power supply registered for the charger
+- * @battery: power supply registered for the battery
+  * @lock: mutex lock structure
+  *
+  * @usb2_phy: usb_phy identifier
+@@ -230,7 +229,6 @@ struct bq256xx_device {
+ 	struct i2c_client *client;
+ 	struct device *dev;
+ 	struct power_supply *charger;
+-	struct power_supply *battery;
+ 	struct mutex lock;
+ 	struct regmap *regmap;
+ 
+@@ -386,17 +384,6 @@ static void bq256xx_usb_work(struct work_struct *data)
+ 	}
+ }
+ 
+-static const struct reg_default bq2560x_reg_defs[] = {
+-	{BQ256XX_INPUT_CURRENT_LIMIT, 0x17},
+-	{BQ256XX_CHARGER_CONTROL_0, 0x1a},
+-	{BQ256XX_CHARGE_CURRENT_LIMIT, 0xa2},
+-	{BQ256XX_PRECHG_AND_TERM_CURR_LIM, 0x22},
+-	{BQ256XX_BATTERY_VOLTAGE_LIMIT, 0x58},
+-	{BQ256XX_CHARGER_CONTROL_1, 0x9f},
+-	{BQ256XX_CHARGER_CONTROL_2, 0x66},
+-	{BQ256XX_CHARGER_CONTROL_3, 0x4c},
+-};
+-
+ static const struct reg_default bq25611d_reg_defs[] = {
+ 	{BQ256XX_INPUT_CURRENT_LIMIT, 0x17},
+ 	{BQ256XX_CHARGER_CONTROL_0, 0x1a},
+@@ -959,36 +946,27 @@ static int bq256xx_set_charger_property(struct power_supply *psy,
+ }
+ 
+ 
+-static int bq256xx_get_battery_property(struct power_supply *psy,
++static int bq256xx_get_charger_property(struct power_supply *psy,
+ 				enum power_supply_property psp,
+ 				union power_supply_propval *val)
+ {
+ 	struct bq256xx_device *bq = power_supply_get_drvdata(psy);
++	struct bq256xx_state state;
++	int ret = 0;
+ 
++	/* Battery limits, served here: a separate battery supply without a
++	 * capacity reads as an empty second battery to userspace (UPower). */
+ 	switch (psp) {
+ 	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT_MAX:
+ 		val->intval = bq->init_data.ichg_max;
+-		break;
+-
++		return 0;
+ 	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE_MAX:
+ 		val->intval = bq->init_data.vbatreg_max;
+-		break;
+-
++		return 0;
+ 	default:
+-		return -EINVAL;
++		break;
+ 	}
+ 
+-	return 0;
+-}
+-
+-static int bq256xx_get_charger_property(struct power_supply *psy,
+-				enum power_supply_property psp,
+-				union power_supply_propval *val)
+-{
+-	struct bq256xx_device *bq = power_supply_get_drvdata(psy);
+-	struct bq256xx_state state;
+-	int ret = 0;
+-
+ 	mutex_lock(&bq->lock);
+ 	ret = bq256xx_get_state(bq, &state);
+ 	mutex_unlock(&bq->lock);
+@@ -1215,9 +1193,6 @@ static enum power_supply_property bq256xx_power_supply_props[] = {
+ 	POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE,
+ 	POWER_SUPPLY_PROP_PRECHARGE_CURRENT,
+ 	POWER_SUPPLY_PROP_CHARGE_TERM_CURRENT,
+-};
+-
+-static enum power_supply_property bq256xx_battery_props[] = {
+ 	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT_MAX,
+ 	POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE_MAX,
+ };
+@@ -1255,15 +1230,6 @@ static const struct power_supply_desc bq256xx_power_supply_desc = {
+ 	.property_is_writeable = bq256xx_property_is_writeable,
+ };
+ 
+-static struct power_supply_desc bq256xx_battery_desc = {
+-	.name			= "bq256xx-battery",
+-	.type			= POWER_SUPPLY_TYPE_BATTERY,
+-	.get_property		= bq256xx_get_battery_property,
+-	.properties		= bq256xx_battery_props,
+-	.num_properties		= ARRAY_SIZE(bq256xx_battery_props),
+-	.property_is_writeable	= bq256xx_property_is_writeable,
+-};
+-
+ 
+ static bool bq256xx_is_volatile_reg(struct device *dev, unsigned int reg)
+ {
+@@ -1281,8 +1247,12 @@ static const struct regmap_config bq25600_regmap_config = {
+ 	.val_bits = 8,
+ 
+ 	.max_register = BQ256XX_PART_INFORMATION,
+-	.reg_defaults	= bq2560x_reg_defs,
+-	.num_reg_defaults = ARRAY_SIZE(bq2560x_reg_defs),
++	/*
++	 * Seed the cache from the chip, not from its power-on defaults: a
++	 * bootloader may hand over a configured charger (Motorola ABL clears
++	 * CHG_CONFIG), and writes that match a stale default would be skipped.
++	 */
++	.num_reg_defaults_raw = BQ256XX_PART_INFORMATION + 1,
+ 	.cache_type = REGCACHE_FLAT,
+ 	.volatile_reg = bq256xx_is_volatile_reg,
+ };
+@@ -1546,13 +1516,6 @@ static int bq256xx_power_supply_init(struct bq256xx_device *bq,
+ 		return PTR_ERR(bq->charger);
+ 	}
+ 
+-	bq->battery = devm_power_supply_register(bq->dev,
+-						      &bq256xx_battery_desc,
+-						      psy_cfg);
+-	if (IS_ERR(bq->battery)) {
+-		dev_err(dev, "power supply register battery failed\n");
+-		return PTR_ERR(bq->battery);
+-	}
+ 	return 0;
+ }
+ 
+@@ -1560,6 +1523,8 @@ static int bq256xx_hw_init(struct bq256xx_device *bq)
+ {
+ 	struct power_supply_battery_info *bat_info;
+ 	int wd_reg_val = BQ256XX_WATCHDOG_DIS;
++	int ichg = bq->chip_info->bq256xx_def_ichg;
++	int vbatreg = bq->chip_info->bq256xx_def_vbatreg;
+ 	int ret = 0;
+ 	int i;
+ 
+@@ -1609,6 +1574,15 @@ static int bq256xx_hw_init(struct bq256xx_device *bq)
+ 
+ 		bq->init_data.vbatreg_max =
+ 			bat_info->constant_charge_voltage_max_uv;
++
++		/*
++		 * Program the battery's own limits: the chip defaults
++		 * (e.g. 2.04 A) can exceed what the battery allows.
++		 */
++		if (bat_info->constant_charge_current_max_ua > 0)
++			ichg = bat_info->constant_charge_current_max_ua;
++		if (bat_info->constant_charge_voltage_max_uv > 0)
++			vbatreg = bat_info->constant_charge_voltage_max_uv;
+ 	}
+ 
+ 	ret = bq->chip_info->bq256xx_set_vindpm(bq, bq->init_data.vindpm);
+@@ -1619,8 +1593,7 @@ static int bq256xx_hw_init(struct bq256xx_device *bq)
+ 	if (ret)
+ 		return ret;
+ 
+-	ret = bq->chip_info->bq256xx_set_ichg(bq,
+-				bq->chip_info->bq256xx_def_ichg);
++	ret = bq->chip_info->bq256xx_set_ichg(bq, ichg);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -1629,8 +1602,13 @@ static int bq256xx_hw_init(struct bq256xx_device *bq)
+ 	if (ret)
+ 		return ret;
+ 
+-	ret = bq->chip_info->bq256xx_set_vbatreg(bq,
+-				bq->chip_info->bq256xx_def_vbatreg);
++	ret = bq->chip_info->bq256xx_set_vbatreg(bq, vbatreg);
++	if (ret)
++		return ret;
++
++	/* Bootloaders (Motorola ABL) may hand over with charging disabled */
++	ret = bq->chip_info->bq256xx_set_charge_type(bq,
++				POWER_SUPPLY_CHARGE_TYPE_FAST);
+ 	if (ret)
+ 		return ret;
+ 

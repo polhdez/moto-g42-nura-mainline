@@ -116,6 +116,15 @@
 		charge-full-design-microamp-hours = <5000000>;
 		voltage-max-design-microvolt = <4450000>;
 		voltage-min-design-microvolt = <3400000>;
+		/*
+		 * Stock software JEITA: 4.35 V everywhere from 0 to 45 C, 1.0 A
+		 * (cool/warm) to 1.25 A (20-45 C). Without battery temperature
+		 * yet, use the limit that is safe in all zones.
+		 */
+		constant-charge-voltage-max-microvolt = <4350000>;
+		constant-charge-current-max-microamp = <1000000>;
+		charge-term-current-microamp = <240000>;
+		precharge-current-microamp = <180000>;
 	};
 
 	gpio-keys {
@@ -135,6 +144,14 @@
 };
 
 &tlmm {
+	charger_int: charger-int-state {
+		pins = "gpio96";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+		input-enable;
+	};
+
 	ts_int_active: ts-int-active-state {
 		pins = "gpio80";
 		function = "gpio";
@@ -165,6 +182,27 @@
 	fuel-gauge@71 {
 		compatible = "siliconmitus,sm5602";
 		reg = <0x71>;
+		monitored-battery = <&battery>;
+	};
+};
+
+/*
+ * Charger and SGM7220 Type-C (0x47, no driver yet). Motorola fits either an
+ * SGM41542 at 0x3b or a BQ25890 at 0x6a; this phone has the SGM41542, which
+ * is register compatible with the TI BQ25601.
+ */
+&i2c1 {
+	status = "okay";
+
+	charger@3b {
+		compatible = "ti,bq25601";
+		reg = <0x3b>;
+		interrupts-extended = <&tlmm 96 IRQ_TYPE_EDGE_FALLING>;
+		pinctrl-0 = <&charger_int>;
+		pinctrl-names = "default";
+		/* USB 2.0 limit until Type-C current detection works */
+		input-current-limit-microamp = <500000>;
+		input-voltage-limit-microvolt = <4500000>;
 		monitored-battery = <&battery>;
 	};
 };
