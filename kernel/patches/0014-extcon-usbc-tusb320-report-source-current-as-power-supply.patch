@@ -1,0 +1,139 @@
+From: postmarketOS hawao port
+Subject: [PATCH] extcon: usbc-tusb320: report the source current as a power supply
+
+Register a USB power supply with the current an attached source advertises
+on CC (default 500 mA, 1.5 A, 3 A), so a charger that lists the TUSB320 in
+"power-supplies" can raise its input limit. The Moto G42's SGM7220 is a
+TUSB320 clone.
+---
+diff --git a/drivers/extcon/extcon-usbc-tusb320.c b/drivers/extcon/extcon-usbc-tusb320.c
+index 920b03421..41fc23aec 100644
+--- a/drivers/extcon/extcon-usbc-tusb320.c
++++ b/drivers/extcon/extcon-usbc-tusb320.c
+@@ -13,6 +13,7 @@
+ #include <linux/interrupt.h>
+ #include <linux/kernel.h>
+ #include <linux/module.h>
++#include <linux/power_supply.h>
+ #include <linux/regmap.h>
+ #include <linux/usb/typec.h>
+ #include <linux/usb/typec_altmode.h>
+@@ -83,6 +84,9 @@ struct tusb320_priv {
+ 	enum typec_pwr_opmode pwr_opmode;
+ 	struct fwnode_handle *connector_fwnode;
+ 	struct usb_role_switch *role_sw;
++	struct power_supply *psy;
++	bool src_online;
++	int src_current_ua;
+ };
+ 
+ static const char * const tusb_attached_states[] = {
+@@ -371,6 +375,75 @@ static void tusb320_typec_irq_handler(struct tusb320_priv *priv, u8 reg9)
+ 		typec_set_pwr_opmode(port, TYPEC_PWR_MODE_USB);
+ }
+ 
++/*
++ * Report what an attached source advertises on CC as a USB power supply, so a
++ * charger listing this device in "power-supplies" can raise its input limit.
++ */
++static void tusb320_psy_update(struct tusb320_priv *priv, unsigned int reg9)
++{
++	unsigned int reg8, mode;
++	bool online;
++	int ua = 0;
++
++	online = FIELD_GET(TUSB320_REG9_ATTACHED_STATE, reg9) ==
++		 TUSB320_ATTACHED_STATE_UFP;
++	if (online && !regmap_read(priv->regmap, TUSB320_REG8, &reg8)) {
++		mode = FIELD_GET(TUSB320_REG8_CURRENT_MODE_DETECT, reg8);
++		if (mode == TUSB320_REG8_CURRENT_MODE_DETECT_MED)
++			ua = 1500000;
++		else if (mode == TUSB320_REG8_CURRENT_MODE_DETECT_HI)
++			ua = 3000000;
++		else
++			ua = 500000;
++	}
++
++	if (online == priv->src_online && ua == priv->src_current_ua)
++		return;
++
++	priv->src_online = online;
++	priv->src_current_ua = ua;
++	if (priv->psy)
++		power_supply_changed(priv->psy);
++}
++
++static int tusb320_psy_get_property(struct power_supply *psy,
++				    enum power_supply_property psp,
++				    union power_supply_propval *val)
++{
++	struct tusb320_priv *priv = power_supply_get_drvdata(psy);
++
++	switch (psp) {
++	case POWER_SUPPLY_PROP_ONLINE:
++		val->intval = priv->src_online;
++		break;
++	case POWER_SUPPLY_PROP_CURRENT_MAX:
++		val->intval = priv->src_current_ua;
++		break;
++	case POWER_SUPPLY_PROP_USB_TYPE:
++		val->intval = POWER_SUPPLY_USB_TYPE_C;
++		break;
++	default:
++		return -EINVAL;
++	}
++
++	return 0;
++}
++
++static const enum power_supply_property tusb320_psy_props[] = {
++	POWER_SUPPLY_PROP_ONLINE,
++	POWER_SUPPLY_PROP_CURRENT_MAX,
++	POWER_SUPPLY_PROP_USB_TYPE,
++};
++
++static const struct power_supply_desc tusb320_psy_desc = {
++	.name = "tusb320-source",
++	.type = POWER_SUPPLY_TYPE_USB,
++	.usb_types = BIT(POWER_SUPPLY_USB_TYPE_C),
++	.properties = tusb320_psy_props,
++	.num_properties = ARRAY_SIZE(tusb320_psy_props),
++	.get_property = tusb320_psy_get_property,
++};
++
+ static irqreturn_t tusb320_state_update_handler(struct tusb320_priv *priv,
+ 						bool force_update)
+ {
+@@ -385,6 +458,7 @@ static irqreturn_t tusb320_state_update_handler(struct tusb320_priv *priv,
+ 		return IRQ_NONE;
+ 
+ 	tusb320_extcon_irq_handler(priv, reg);
++	tusb320_psy_update(priv, reg);
+ 
+ 	/*
+ 	 * Type-C support is optional. Only call the Type-C handler if a
+@@ -510,6 +584,7 @@ static void tusb320_typec_remove(struct tusb320_priv *priv)
+ 
+ static int tusb320_probe(struct i2c_client *client)
+ {
++	struct power_supply_config psy_cfg = {};
+ 	struct tusb320_priv *priv;
+ 	const void *match_data;
+ 	unsigned int revision;
+@@ -555,6 +630,16 @@ static int tusb320_probe(struct i2c_client *client)
+ 	if (ret)
+ 		return ret;
+ 
++	psy_cfg.drv_data = priv;
++	psy_cfg.fwnode = dev_fwnode(priv->dev);
++	priv->psy = devm_power_supply_register(priv->dev, &tusb320_psy_desc,
++					       &psy_cfg);
++	if (IS_ERR(priv->psy)) {
++		tusb320_typec_remove(priv);
++		return dev_err_probe(priv->dev, PTR_ERR(priv->psy),
++				     "failed to register power supply\n");
++	}
++
+ 	/* update initial state */
+ 	tusb320_state_update_handler(priv, true);
+ 

@@ -305,6 +305,14 @@
 		input-enable;
 	};
 
+	typec_int: typec-int-state {
+		pins = "gpio84";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+		input-enable;
+	};
+
 	ts_int_active: ts-int-active-state {
 		pins = "gpio80";
 		function = "gpio";
@@ -340,9 +348,9 @@
 };
 
 /*
- * Charger and SGM7220 Type-C (0x47, no driver yet). Motorola fits either an
+ * Charger and SGM7220 Type-C port controller. Motorola fits either an
  * SGM41542 at 0x3b or a BQ25890 at 0x6a; this phone has the SGM41542, which
- * is register compatible with the TI BQ25601.
+ * is register compatible with the TI BQ25601 and adds BC1.2 detection.
  */
 &i2c1 {
 	status = "okay";
@@ -367,14 +375,24 @@
 		sound-name-prefix = "Earpiece";
 	};
 
+	/* SGM7220: a TUSB320 clone (same "TUSB320" ID registers) */
+	typec: typec@47 {
+		compatible = "ti,tusb320";
+		reg = <0x47>;
+		interrupts-extended = <&tlmm 84 IRQ_TYPE_EDGE_FALLING>;
+		pinctrl-0 = <&typec_int>;
+		pinctrl-names = "default";
+	};
+
 	charger@3b {
-		compatible = "ti,bq25601";
+		compatible = "sgmicro,sgm41542", "ti,bq25601";
 		reg = <0x3b>;
 		interrupts-extended = <&tlmm 96 IRQ_TYPE_EDGE_FALLING>;
 		pinctrl-0 = <&charger_int>;
 		pinctrl-names = "default";
-		/* USB 2.0 limit until Type-C current detection works */
+		/* Initial limit; the driver then sets it by adapter type */
 		input-current-limit-microamp = <500000>;
+		power-supplies = <&typec>;
 		input-voltage-limit-microvolt = <4500000>;
 		monitored-battery = <&battery>;
 	};
