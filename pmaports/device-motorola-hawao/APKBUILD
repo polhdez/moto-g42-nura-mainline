@@ -3,7 +3,7 @@ maintainer=""
 pkgname=device-motorola-hawao
 pkgdesc="Motorola Moto G42"
 pkgver=1
-pkgrel=1
+pkgrel=2
 url="https://postmarketos.org"
 license="MIT"
 arch="aarch64"
@@ -15,7 +15,10 @@ depends="
 	qbootctl
 "
 makedepends="devicepkg-dev"
-subpackages="$pkgname-nonfree-firmware:nonfree_firmware"
+subpackages="
+	$pkgname-nonfree-firmware:nonfree_firmware
+	$pkgname-phosh
+	"
 # dtbo.img: single overlay built from dtbo.dts with
 #   dtc -@ -I dts -O dtb -o dtbo.dtbo dtbo.dts
 #   mkdtboimg create dtbo.img --page_size=4096 dtbo.dtbo
@@ -25,6 +28,7 @@ source="
 	kernel-cmdline.conf
 	dtbo.dts
 	dtbo.img
+	phoc.ini
 "
 
 build() {
@@ -34,6 +38,12 @@ build() {
 package() {
 	devicepkg_package $startdir $pkgname
 	install -Dm644 "$srcdir"/dtbo.img "$pkgdir"/boot/dtbo.img
+}
+
+phosh() {
+	pkgdesc="Phosh configuration for the Moto G42"
+	install_if="$pkgname=$pkgver-r$pkgrel phosh"
+	install -Dm644 "$srcdir"/phoc.ini "$subpkgdir"/etc/phosh/phoc.ini
 }
 
 nonfree_firmware() {
@@ -47,4 +57,5 @@ sha512sums="
 99d564a23231b840bb3cf912557ca1855c54521a9ead77f35f614312bb51a91fc424c1b8ad9ed50cd4271d1e624f0a5d3be6ffbe2a4353f405737710f4f5a3fd  kernel-cmdline.conf
 20de0b0a78a3cebce2f16fe33283a4ad2526ba0b14dd52c7926f2f079e829f2ad3e8964dcb7acc77e93fdf4cbfa287486b06b7651c3830ca82c577931c5b3ee8  dtbo.dts
 d1e9159da4f6d6279a3ca7481eb7905f2df9354973855cc9d3bbccdfbdd511189e6f612dd5d194e798176961ed71ad47905eca60c768cac8721eef69ca14c153  dtbo.img
+a66b371c232f4b3540ba62dc57cc5bfb40b9ae50f0ae40f7bb921c3b615703dd45c0469600053a85c150800e38b4ec44a9dd3615f901da4929944a85efccaec0  phoc.ini
 "
