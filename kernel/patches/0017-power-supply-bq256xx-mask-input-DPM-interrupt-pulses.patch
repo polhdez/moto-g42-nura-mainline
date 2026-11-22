@@ -1,0 +1,80 @@
+From: postmarketOS hawao port
+Subject: [PATCH] power: supply: bq256xx: mask input DPM interrupt pulses
+
+On a weak adapter the charger keeps entering and leaving input DPM and
+pulses INT each time; about 17 interrupts per second were seen on the
+Moto G42, each reading the status and kicking the temperature check.
+Nothing in the driver acts on DPM, so mask both DPM interrupt sources as
+Motorola's driver does, and only run the temperature check on the
+interrupt that reports a newly attached charger.
+
+Also queue the temperature work on system_power_efficient_wq, like the
+USB work: system_wq is deprecated.
+---
+diff --git a/drivers/power/supply/bq256xx_charger.c b/drivers/power/supply/bq256xx_charger.c
+--- a/drivers/power/supply/bq256xx_charger.c
++++ b/drivers/power/supply/bq256xx_charger.c
+@@ -127,6 +127,10 @@
+ 
+ #define BQ256XX_IINDET_EN		BIT(7)
+ 
++/* CHARGER_STATUS_2: mask the INT pulse on entering/leaving input DPM */
++#define BQ256XX_VINDPM_INT_MASK		BIT(1)
++#define BQ256XX_IINDPM_INT_MASK		BIT(0)
++
+ /* Input current limits per adapter type, as Motorola's charger policy */
+ #define BQ256XX_SDP_CURRENT_uA		500000
+ #define BQ256XX_CDP_CURRENT_uA		1500000
+@@ -1376,7 +1380,7 @@
+ 
+ out:
+ 	if (online)
+-		schedule_delayed_work(&bq->temp_work,
++		queue_delayed_work(system_power_efficient_wq, &bq->temp_work,
+ 				      msecs_to_jiffies(BQ256XX_TEMP_POLL_MS));
+ }
+ 
+@@ -1405,13 +1409,14 @@
+ 	if (!bq256xx_state_changed(bq, &state))
+ 		goto irq_out;
+ 
++	/* Plugged in: check the battery temperature right away */
++	if (state.online && !bq->state.online)
++		mod_delayed_work(system_power_efficient_wq, &bq->temp_work, 0);
++
+ 	mutex_lock(&bq->lock);
+ 	bq->state = state;
+ 	mutex_unlock(&bq->lock);
+ 
+-	if (state.online)
+-		mod_delayed_work(system_wq, &bq->temp_work, 0);
+-
+ 	power_supply_changed(bq->charger);
+ 
+ irq_out:
+@@ -1863,6 +1868,16 @@
+ 	if (ret)
+ 		return ret;
+ 
++	/*
++	 * A weak adapter keeps the charger going in and out of input DPM,
++	 * pulsing INT each time (~17/s seen); nothing here acts on DPM.
++	 */
++	ret = regmap_update_bits(bq->regmap, BQ256XX_CHARGER_STATUS_2,
++				 BQ256XX_VINDPM_INT_MASK | BQ256XX_IINDPM_INT_MASK,
++				 BQ256XX_VINDPM_INT_MASK | BQ256XX_IINDPM_INT_MASK);
++	if (ret)
++		return ret;
++
+ 	ret = bq->chip_info->bq256xx_set_iindpm(bq, bq->init_data.iindpm);
+ 	if (ret)
+ 		return ret;
+@@ -2033,7 +2048,7 @@
+ 		bq256xx_update_input_current(bq, bq->state.vbus_stat);
+ 
+ 	if (bq->battery_np)
+-		schedule_delayed_work(&bq->temp_work, 0);
++		queue_delayed_work(system_power_efficient_wq, &bq->temp_work, 0);
+ 
+ 	return 0;
+ }

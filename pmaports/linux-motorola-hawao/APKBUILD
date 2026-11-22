@@ -2,7 +2,7 @@
 # Kernel for the Motorola Moto G42 (hawao), based on the sm6225-mainline fork
 pkgname=linux-motorola-hawao
 pkgver=7.2.1
-pkgrel=15
+pkgrel=16
 pkgdesc="Motorola Moto G42 mainline kernel (sm6225-mainline fork)"
 arch="aarch64"
 _carch="arm64"
@@ -50,6 +50,7 @@ source="
 	0014-extcon-usbc-tusb320-report-source-current-as-power-supply.patch
 	0015-power-supply-sm5602-report-the-battery-temperature.patch
 	0016-power-supply-bq256xx-limit-charging-by-battery-temperature.patch
+	0017-power-supply-bq256xx-mask-input-DPM-interrupt-pulses.patch
 	$_config
 	"
 builddir="$srcdir/$_repository-$_commit"
@@ -105,5 +106,6 @@ e647b11c5d819a3b76f5484201cf48de1198d2aee9a78f92f5739d58d007b90d96e72264a4286cbf
 8045dcd2939116aaca25b79cd872eafddc524070c23c25305493511614f3a02d7e83e300dbf18865ae0e4fb68ffd2c23685c06972663ba1e96d973d040477808  0014-extcon-usbc-tusb320-report-source-current-as-power-supply.patch
 6b84e3a8b844553fad1538384c2a7a45c7a0612854524b0dbd620686b61676852c017e4ae2776dee7e8a0269de6fcc5fac1b639d52ead47ad6dfc26d83aaecc0  0015-power-supply-sm5602-report-the-battery-temperature.patch
 4431be4bd61deb0f48facc73c613db15f9caac380da44f5b19e612cbd463a9d5c4f1a684a4f610be3a4393336151c4c19548b64e973c178cbac40a78cd462ce1  0016-power-supply-bq256xx-limit-charging-by-battery-temperature.patch
+529bc85ce775013dad891d009813ebc3189386575e27f7f4ccc80efa78671062d0d54e9ed38fd9054656146c523b0b06000c9e89789e5780ebc3fa6e200373c1  0017-power-supply-bq256xx-mask-input-DPM-interrupt-pulses.patch
 11b89bff848b0b68d68808f13a0137f502c336ef884f7b2ccbb7dfb7eb5215fff03e44debcc8d9c3121b45b56b62d2eef48c1282ca4cbea14b0a928902e6c80d  config-motorola-hawao.aarch64
 "
