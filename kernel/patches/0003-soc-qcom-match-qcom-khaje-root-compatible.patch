@@ -1,0 +1,35 @@
+From: postmarketOS hawao port
+Subject: [PATCH] soc: qcom: match the "qcom,khaje" root compatible for SM6225
+
+Motorola's bootloader only boots a DTB whose root compatible is exactly
+"qcom,khaje", so the Moto G42 cannot carry "qcom,sm6225". The UBWC config
+lookup then fails and the Adreno 610 driver refuses to load (-EINVAL), and
+the PD mapper would not serve the DSPs. Treat "qcom,khaje" as SM6225.
+
+---
+diff --git a/drivers/soc/qcom/qcom_pd_mapper.c b/drivers/soc/qcom/qcom_pd_mapper.c
+index 52787cf2d..d0790ce4e 100644
+--- a/drivers/soc/qcom/qcom_pd_mapper.c
++++ b/drivers/soc/qcom/qcom_pd_mapper.c
+@@ -614,6 +614,8 @@ static const struct of_device_id qcom_pdm_domains[] __maybe_unused = {
+ 	{ .compatible = "qcom,sdm845", .data = sdm845_domains, },
+ 	{ .compatible = "qcom,sm4250", .data = sm6115_domains, },
+ 	{ .compatible = "qcom,sm6115", .data = sm6115_domains, },
++	/* Motorola ABL only boots DTBs whose root is "qcom,khaje" (SM6225) */
++	{ .compatible = "qcom,khaje", .data = sm6115_domains, },
+ 	{ .compatible = "qcom,sm6225", .data = sm6115_domains, },
+ 	{ .compatible = "qcom,sm6350", .data = sm6350_domains, },
+ 	{ .compatible = "qcom,sm7150", .data = sm7150_domains, },
+diff --git a/drivers/soc/qcom/ubwc_config.c b/drivers/soc/qcom/ubwc_config.c
+index b28f73a86..4362ca545 100644
+--- a/drivers/soc/qcom/ubwc_config.c
++++ b/drivers/soc/qcom/ubwc_config.c
+@@ -282,6 +282,8 @@ static const struct of_device_id qcom_ubwc_configs[] __maybe_unused = {
+ 	{ .compatible = "qcom,sm6115", .data = &sm6115_data, },
+ 	{ .compatible = "qcom,sm6125", .data = &sm6125_data, },
+ 	{ .compatible = "qcom,sm6150", .data = &sm6150_data, },
++	/* Motorola ABL only boots DTBs whose root is "qcom,khaje" (SM6225) */
++	{ .compatible = "qcom,khaje", .data = &sm6115_data, },
+ 	{ .compatible = "qcom,sm6225", .data = &sm6115_data, },
+ 	{ .compatible = "qcom,sm6350", .data = &sm6350_data, },
+ 	{ .compatible = "qcom,sm6375", .data = &sm6350_data, },

@@ -50,7 +50,7 @@ checkpoints, and a RAM-only telnet debug system.
 
 | Working | Not yet |
 |---|---|
-| Boot, 8 CPUs, UFS, USB gadget (NCM), simpledrm display, fbcon, touch (probes), vol-up | panel driver/MDSS, GPU, WiFi/BT, modem, charging/battery drivers, audio, power/vol-down keys, cameras |
+| Boot, 8 CPUs, UFS, USB gadget (NCM), simpledrm display, fbcon, touch, vol-up, Phosh, GPU (Adreno 610, rendering for Phosh) | panel driver/MDSS, WiFi/BT, modem, charging/battery drivers, audio, power/vol-down keys, cameras |
 
 See the table in [docs/PORTING.md](docs/PORTING.md#7-hardware-status).
 

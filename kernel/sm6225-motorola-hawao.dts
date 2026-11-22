@@ -396,3 +396,19 @@
 &dispcc {
 	status = "disabled";
 };
+
+&adreno_smmu {
+	status = "okay";
+};
+
+&gmu_wrapper {
+	status = "okay";
+};
+
+&gpu {
+	status = "okay";
+
+	zap-shader {
+		firmware-name = "qcom/sm6225/motorola/hawao/a610_zap.mbn";
+	};
+};

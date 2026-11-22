@@ -97,6 +97,16 @@ the phone boot-loops (and after a few loops lands in Qualcomm EDL, see §6).
 
 ## 3. Mainline DTS fixes needed for this phone
 
+- **Root compatible side effects.** Because the root must be `qcom,khaje`
+  (§2), kernel code that matches the SoC by root compatible misses it. The
+  UBWC table did, so the Adreno 610 failed with `failed to load adreno gpu`
+  (-EINVAL), and the PD mapper would not have served the DSPs. Patch 0003
+  maps `qcom,khaje` to the SM6225 data in both.
+- **GPU without a display driver.** Until MDSS/DSI drive the panel, the GPU
+  runs as its own DRM device (`msm.separate_gpu_kms=1` in
+  kernel-cmdline.conf; drop it once MDSS is enabled). Phoc renders on
+  `renderD128` and copies frames to simpledrm's `card0`.
+
 * **Reserved memory**: Motorola firmware places IPA firmware / IPA GSI /
   GPU-zap carveouts at `0x55600000 / 0x55610000 / 0x55615000`. The fork's
   `sm6225.dtsi` had `0x566xxxxx` (and no GSI region); the kernel then touched

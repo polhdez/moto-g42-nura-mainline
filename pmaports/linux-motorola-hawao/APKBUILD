@@ -2,7 +2,7 @@
 # Kernel for the Motorola Moto G42 (hawao), based on the sm6225-mainline fork
 pkgname=linux-motorola-hawao
 pkgver=7.2.1
-pkgrel=1
+pkgrel=2
 pkgdesc="Motorola Moto G42 mainline kernel (sm6225-mainline fork)"
 arch="aarch64"
 _carch="arm64"
@@ -36,6 +36,7 @@ source="
 	$pkgname-$_commit.tar.gz::https://gitlab.nura.eco/sm6225-mainline/kernels/$_repository/-/archive/$_commit.tar.gz
 	0001-arm64-allow-extending-the-bootloader-command-line.patch
 	0002-arm64-dts-qcom-add-Motorola-Moto-G42-hawao.patch
+	0003-soc-qcom-match-qcom-khaje-root-compatible.patch
 	$_config
 	"
 builddir="$srcdir/$_repository-$_commit"
@@ -76,6 +77,7 @@ package() {
 sha512sums="
 f8b9677542b1d477401d0cb2c2f3586898fc8490ca084b113172cb44d2a78b9e67192b6b1d92033ad939fcf0c260fb23de011f6aea9684e4e3d95c313f700d1a  linux-motorola-hawao-f5a976a8334c7563137352eaafe8d49a2a3b8c6a.tar.gz
 ff41ff4337cb7438166dc46c7e674708127225d48715f2872e3ac264e66a5a758c830e43ad34e2759236b00d8a064ef6d165432acc71dc4c408a1be054b1e953  0001-arm64-allow-extending-the-bootloader-command-line.patch
-467d429fa38ac0961f7fe0fee4cb407fd1c319fcb55e81db742d9733b037575b22dd31e7044e3c2518d729862196c42abf6a2f52956c17f2c46a39750fd2f264  0002-arm64-dts-qcom-add-Motorola-Moto-G42-hawao.patch
+9df57bdab16a53851630b97db69725db3e20e0812db703ed84155865f4e9f2b2c3d8f60c636d1b7f813f86700dac53b97d61668e8b27df58304a55cb39372b10  0002-arm64-dts-qcom-add-Motorola-Moto-G42-hawao.patch
 1a3ed8edc0841c1f501c290e362a35ac8c5fbc70d9b396ff3afdadeffd7b553d1ef87142a7e05f19334fc5e9bcd5e5fea738fa43f7bd721805a5721db24756c5  config-motorola-hawao.aarch64
+3d821585e4d42d6cbb24d953361611642c7c2138d2e653980933c268747c4709766db08b3174c4aa28df91d7f4569a332bacd65ce6bb8dd4853116a96f9304bb  0003-soc-qcom-match-qcom-khaje-root-compatible.patch
 "
