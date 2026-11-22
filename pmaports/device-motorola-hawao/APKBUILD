@@ -3,7 +3,7 @@ maintainer=""
 pkgname=device-motorola-hawao
 pkgdesc="Motorola Moto G42"
 pkgver=1
-pkgrel=9
+pkgrel=10
 url="https://postmarketos.org"
 license="MIT"
 arch="aarch64"
@@ -83,5 +83,5 @@ sha512sums="
 d1e9159da4f6d6279a3ca7481eb7905f2df9354973855cc9d3bbccdfbdd511189e6f612dd5d194e798176961ed71ad47905eca60c768cac8721eef69ca14c153  dtbo.img
 828cf0a84683c57e0e020adfcc34d1c8864526c56cc5edfc1893001c95ab746e028ca5b19e0240199b5a3ac32c7f5ee9cdab2b37db1be202c6f27e0700ada8d6  phoc.ini
 5bd1236b7634fdd5b8c25be22ca615d6e1271345065f8a99afe14549a96623ede4e4254bf9c2f374f7cb5938b6e6956fd52548d535d48903518f34a69a9b31f6  hawao.conf
-0d4e1654915c69a43b425a0551e38dfdc222fc1919b83f8a17d3ae9cb6dd023b90ffea042badf535f70a1a68e58354a6b32996ebdb4cb3889f47c4a6c7bf7540  HiFi.conf
+83fd06d0fe009ce5d3271c13c8aa8eda7e5a1167be7af6b6a3eeb8b0559a3b7f219286b2a32a70ee9966da5b12b6fcf5d0e0d12054aad8cf8cc3dd93e7d611f4  HiFi.conf
 "
