@@ -1,0 +1,63 @@
+From: postmarketOS hawao port
+Subject: [PATCH] Bluetooth: hci_qca: optionally keep the host side of IBS awake
+
+On the Moto G42 the WCN3950 never acknowledges HCI_IBS_WAKE_IND once
+the host has sent HCI_IBS_SLEEP_IND: two seconds after setup the first
+command (the auto power-off's pre-shutdown) times out, the host sends
+wake indications forever, and the controller can't be brought back up
+without a reboot. The firmware and NVM are the same files stock loads.
+
+Add a "qcom,no-host-sleep" property that skips the host's TX idle sleep.
+The controller still sleeps its own TX side and wakes the host as usual.
+---
+diff --git a/drivers/bluetooth/hci_qca.c b/drivers/bluetooth/hci_qca.c
+--- a/drivers/bluetooth/hci_qca.c
++++ b/drivers/bluetooth/hci_qca.c
+@@ -149,6 +149,7 @@
+ 	bool tx_vote;		/* Clock must be on for TX */
+ 	bool rx_vote;		/* Clock must be on for RX */
+ 	struct timer_list tx_idle_timer;
++	bool no_host_sleep;
+ 	u32 tx_idle_delay;
+ 	struct timer_list wake_retrans_timer;
+ 	u32 wake_retrans;
+@@ -229,6 +230,7 @@
+ 	u32 oper_speed;
+ 	bool bdaddr_property_broken;
+ 	bool support_hfp_hw_offload;
++	bool no_host_sleep;
+ 	const char *firmware_name[2];
+ };
+ 
+@@ -484,6 +486,13 @@
+ 
+ 	switch (qca->tx_ibs_state) {
+ 	case HCI_IBS_TX_AWAKE:
++		/*
++		 * Some boards' controllers don't wake on HCI_IBS_WAKE_IND once
++		 * the host put them to sleep: keep the host side awake there.
++		 */
++		if (qca->no_host_sleep)
++			break;
++
+ 		/* TX_IDLE, go to SLEEP */
+ 		if (send_hci_ibs_cmd(HCI_IBS_SLEEP_IND, hu) < 0) {
+ 			BT_ERR("Failed to send SLEEP to device");
+@@ -637,6 +646,8 @@
+ 
+ 		if (qcadev->oper_speed)
+ 			hu->oper_speed = qcadev->oper_speed;
++
++		qca->no_host_sleep = qcadev->no_host_sleep;
+ 	}
+ 
+ 	timer_setup(&qca->wake_retrans_timer, hci_ibs_wake_retrans_timeout, 0);
+@@ -2413,6 +2424,8 @@
+ 
+ 	qcadev->bdaddr_property_broken = device_property_read_bool(&serdev->dev,
+ 			"qcom,local-bd-address-broken");
++	qcadev->no_host_sleep = device_property_read_bool(&serdev->dev,
++			"qcom,no-host-sleep");
+ 
+ 	if (data)
+ 		qcadev->btsoc_type = data->soc_type;

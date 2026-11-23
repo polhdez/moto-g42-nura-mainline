@@ -18,7 +18,7 @@ new file mode 100644
 index 000000000..9aebd98de
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts
-@@ -0,0 +1,1051 @@
+@@ -0,0 +1,1166 @@
 +// SPDX-License-Identifier: (GPL-2.0+ OR BSD-3-Clause)
 +/*
 + * Motorola Moto G42 (hawao)
@@ -61,6 +61,7 @@ index 000000000..9aebd98de
 +
 +	aliases {
 +		mmc0 = &sdhc_2;
++		serial1 = &uart3;
 +	};
 +
 +
@@ -253,6 +254,18 @@ index 000000000..9aebd98de
 +		precharge-current-microamp = <180000>;
 +	};
 +
++	/*
++	 * Stock (moto_regulator_vibrator) switches the motor's supply with
++	 * gpio25 (2.6 V). gpio97 adds 3.0 V only for pulses up to 80 ms;
++	 * the plain 2.6 V supply is what stock uses for longer ones.
++	 */
++	vibrator {
++		compatible = "gpio-vibrator";
++		enable-gpios = <&tlmm 25 GPIO_ACTIVE_HIGH>;
++		pinctrl-0 = <&vib_en_default>;
++		pinctrl-names = "default";
++	};
++
 +	gpio-keys {
 +		compatible = "gpio-keys";
 +		pinctrl-names = "default";
@@ -270,6 +283,78 @@ index 000000000..9aebd98de
 +};
 +
 +&tlmm {
++	/*
++	 * Bluetooth UART: keep RX pulled up so it doesn't float (noise reads
++	 * as frames) while the WCN3950 is powered down.
++	 */
++	bt_uart_default: bt-uart-default-state {
++		cts-pins {
++			pins = "gpio8";
++			function = "qup3";
++			drive-strength = <2>;
++			bias-bus-hold;
++		};
++
++		rts-pins {
++			pins = "gpio9";
++			function = "qup3";
++			drive-strength = <2>;
++			bias-disable;
++		};
++
++		tx-pins {
++			pins = "gpio10";
++			function = "qup3";
++			drive-strength = <2>;
++			bias-disable;
++		};
++
++		rx-pins {
++			pins = "gpio11";
++			function = "qup3";
++			drive-strength = <2>;
++			bias-pull-up;
++		};
++	};
++
++	bt_uart_sleep: bt-uart-sleep-state {
++		cts-pins {
++			pins = "gpio8";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-bus-hold;
++		};
++
++		rts-pins {
++			pins = "gpio9";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-pull-down;
++		};
++
++		tx-pins {
++			pins = "gpio10";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-pull-up;
++		};
++
++		rx-pins {
++			pins = "gpio11";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-pull-up;
++		};
++	};
++
++	vib_en_default: vib-en-default-state {
++		pins = "gpio25";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++		output-low;
++	};
++
 +	wcd_reset_n: wcd-reset-n-active {
 +		drive-strength = <0x10>;
 +		output-high;
@@ -875,6 +960,36 @@ index 000000000..9aebd98de
 +	 * (Motorola's bdwlan_hawao_ipa.bin) */
 +	firmware-name = "motorola/hawao";
 +	status = "okay";
++};
++
++/*
++ * Bluetooth: the WCN3988 module reports SoC 0x40070130, a WCN3950 (stock
++ * loads cmbtfw13.tlv/cmnv13.bin). Supplies and SW_CTRL (gpio87) as stock.
++ */
++&uart3 {
++	/* RX wakeup and pin states as on the QRB2210 RB1 (same pins) */
++	interrupts-extended = <&intc GIC_SPI 330 IRQ_TYPE_LEVEL_HIGH>,
++			      <&tlmm 11 IRQ_TYPE_EDGE_FALLING>;
++	pinctrl-0 = <&bt_uart_default>;
++	pinctrl-1 = <&bt_uart_sleep>;
++	pinctrl-names = "default", "sleep";
++	status = "okay";
++
++	bluetooth {
++		compatible = "qcom,wcn3950-bt";
++
++		vddio-supply = <&pm6125_l9>;
++		vddxo-supply = <&pm6125_l16>;
++		vddrf-supply = <&pm6125_l17>;
++		vddch0-supply = <&pm6125_l23>;
++		swctrl-gpios = <&tlmm 87 GPIO_ACTIVE_HIGH>;
++		max-speed = <3200000>;
++		/*
++		 * The controller ignores HCI_IBS_WAKE_IND after a host-sent
++		 * SLEEP_IND (firmware/NVM identical to stock).
++		 */
++		qcom,no-host-sleep;
++	};
 +};
 +
 +/*

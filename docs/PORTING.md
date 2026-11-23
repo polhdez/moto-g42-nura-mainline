@@ -300,11 +300,16 @@ output.
 | SD card | 🟡 | controller + CD gpio probe, untested with a card |
 | GPU (Adreno 610) | ✅ | same DRM device as the display |
 | WiFi (WCN3988) | ✅ | 2.4 + 5 GHz; MAC is random until bootmac runs (§3) |
-| Bluetooth (WCN3988) | ❌ | |
-| Modem | 🟡 | remoteproc + IPA running; no ModemManager stack yet |
+| Bluetooth (WCN3950) | ✅ | hci_qca on uart3 (cmbtfw13/cmnv13), host-side IBS sleep off (patch 0020, `qcom,no-host-sleep`); scan works, pairing/audio untested |
+| Modem | 🟡 | ModemManager detects it over QMI (untested with a SIM); GLINK reopen fix (patch 0018); AT ports ignored by MM (udev rule). Restarting the modem resets the phone (IPA) |
 | Battery level | ✅ | SM5602 fuel gauge (patch 0005), read-only: Android/ABL configure it |
-| Charging | ✅ | SGM41542 via `bq256xx` (patch 0006): 1.0 A / 4.35 V, input capped at 500 mA until the SGM7220 Type-C chip has a driver |
+| Charging | ✅ | SGM41542 via `bq256xx` (patches 0006, 0013, 0016, 0017): input limit by adapter type (SGM7220 via tusb320), stock battery-temperature zones |
 | Audio: speaker + earpiece | ✅ | AW88261 amps on primary MI2S (patches 0010, 0011, §3); UCM in device-motorola-hawao: Speaker = both amps (stereo), Earpiece = top amp only |
 | Audio: headphone jack | ✅ | WCD9370 on SoundWire behind the RX macro, jack detection works, PulseAudio switches automatically |
-| Audio: mics | 🟡 | TX macro + WCD9370 ADCs in the DT; capture untested, not in UCM yet |
-| Cameras, fingerprint, sensors | ❌ | |
+| Audio: mics | 🟡 | bottom + top mic work (patch 0019, stock TX port map), in the UCM; the headset mic is detected but records silence |
+| Vibrator | ✅ | `gpio-vibrator` on gpio25 (stock 2.6 V motor supply); feedbackd uses it |
+| Flashlight | ❌ | stock: GPIO flash IC (gpio85/gpio93) |
+| Suspend (deep) | ❓ | untested |
+| USB host / OTG | ❌ | peripheral mode forced |
+| NFC | ❌ | Samsung sec-nfc (N5) on I²C |
+| Cameras, fingerprint (Egistec), sensors (ADSP SSC) | ❌ | |
