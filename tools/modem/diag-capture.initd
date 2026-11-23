@@ -1,0 +1,35 @@
+#!/sbin/openrc-run
+# Debugging aid, not part of the device package: record the modem's DIAG
+# messages from its first boot. Install as /etc/init.d/diag-capture with
+# tools/modem/diag-capture.py as /usr/local/bin/diag-capture, then
+#   rc-update add diag-router default; rc-update add diag-capture default
+# rmtfs starts the modem (-s), so ordering this before rmtfs catches the
+# modem's boot. Remove both from the runlevel when done.
+
+description="Record modem DIAG (F3) messages from diag-router"
+
+command=/usr/local/bin/diag-capture
+command_args="-m ${DIAG_MASK:-0x1e} -o /var/log/hawao-diag --ready /run/diag-capture.ready"
+command_background=true
+pidfile=/run/diag-capture.pid
+output_log=/var/log/diag-capture.log
+error_log=/var/log/diag-capture.log
+
+depend() {
+	need diag-router
+	before rmtfs
+}
+
+start_pre() {
+	rm -f /run/diag-capture.ready
+}
+
+# Hold rmtfs (and so the modem) back until the mask is set in diag-router.
+start_post() {
+	i=0
+	while [ ! -e /run/diag-capture.ready ] && [ $i -lt 100 ]; do
+		sleep 0.1
+		i=$((i + 1))
+	done
+	[ -e /run/diag-capture.ready ] || ewarn "diag mask not confirmed yet"
+}
