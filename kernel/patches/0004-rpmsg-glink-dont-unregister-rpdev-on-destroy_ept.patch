@@ -1,15 +1,16 @@
 From: postmarketOS hawao port
 Subject: [PATCH] rpmsg: glink: don't unregister the rpmsg device from destroy_ept
 
-The fork's qcom_glink_destroy_ept() unregisters the channel's rpmsg
-device. Drivers that create and destroy their endpoint at runtime on
+qcom_glink_destroy_ept() (mainline as of 7.2) unregisters the channel's
+rpmsg device. Drivers that create and destroy their endpoint at runtime on
 their own device's channel then remove themselves. rpmsg_wwan_ctrl does
 that from wwan_port_fops_release() with port->ops_lock held, and its
 remove path takes the same lock: ModemManager deadlocks on close() of
 the AT port, at boot or later (hung task, stuck boot on Phosh).
 
-Match mainline: destroy_ept only clears the callback and sends the close
-request. The device is still unregistered on remote close and close-ack.
+Make destroy_ept only clear the callback and send the close request, as
+it did before mainline added the unregister. The device is still
+unregistered on remote close and close-ack.
 ---
 diff --git a/drivers/rpmsg/qcom_glink_native.c b/drivers/rpmsg/qcom_glink_native.c
 index d9d4468e4..fda1ddda0 100644
