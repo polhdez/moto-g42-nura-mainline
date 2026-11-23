@@ -19,7 +19,7 @@ for pkg in device-motorola-hawao linux-motorola-hawao; do
 	cp -rv "$here/pmaports/$pkg/"* "$dst/"
 done
 # Patched upstream packages, until the fixes land (see pmaports/temp/*/APKBUILD)
-for pkg in logbookd; do
+for pkg in logbookd gmobile; do
 	dst="$aports/temp/$pkg"
 	mkdir -p "$dst"
 	cp -v "$here/pmaports/temp/$pkg/"* "$dst/"

@@ -1,0 +1,43 @@
+From: postmarketOS hawao port
+Subject: [PATCH] data: add Motorola Moto G42 (hawao)
+
+1080x2400 panel with a centred punch-hole front camera. Geometry from
+the device's Android cutout overlay (circle at 540,58, radius 30.5;
+corner radius 100 px).
+
+Matched on "qcom,khaje-hawao": the device's ABL only accepts DTBs whose
+root compatibles mirror the stock ones, so there is no
+"motorola,hawao" compatible.
+---
+diff --git a/data/devices/display-panels/qcom,khaje-hawao.json b/data/devices/display-panels/qcom,khaje-hawao.json
+new file mode 100644
+index 0000000..6370f9f
+--- /dev/null
++++ b/data/devices/display-panels/qcom,khaje-hawao.json
+@@ -0,0 +1,14 @@
++{
++  "name": "Motorola Moto G42",
++  "x-res": 1080,
++  "y-res": 2400,
++  "corner-radii": [100, 100, 100, 100],
++  "width": 67,
++  "height": 149,
++  "cutouts" : [
++    {
++      "name": "camera",
++      "path": "M 509.5 58  a 30.5 30.5 0 1 0 61 0  a 30.5 30.5 0 1 0 -61 0  Z"
++    }
++  ]
++}
+diff --git a/data/gmobile.gresources.xml b/data/gmobile.gresources.xml
+index 886608e..6af5c6c 100644
+--- a/data/gmobile.gresources.xml
++++ b/data/gmobile.gresources.xml
+@@ -24,6 +24,7 @@
+     <file preprocess="json-stripblanks">devices/display-panels/oneplus,enchilada.json</file>
+     <file preprocess="json-stripblanks">devices/display-panels/oneplus,fajita.json</file>
+     <file preprocess="json-stripblanks">devices/display-panels/purism,librem5.json</file>
++    <file preprocess="json-stripblanks">devices/display-panels/qcom,khaje-hawao.json</file>
+     <file preprocess="json-stripblanks">devices/display-panels/shift,axolotl.json</file>
+     <file preprocess="json-stripblanks">devices/display-panels/shift,otter.json</file>
+     <file preprocess="json-stripblanks">devices/display-panels/volla,mimameid.json</file>

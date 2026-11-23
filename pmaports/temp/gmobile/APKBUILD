@@ -1,0 +1,54 @@
+# Forked from Alpine community/gmobile: adds the Moto G42 (hawao) display
+# panel so Phosh keeps the clock clear of the front camera. Kept local (not
+# sent upstream); rebase onto each new Alpine gmobile version, keeping
+# pkgrel above Alpine's.
+maintainer="team/phosh <achill@achill.org>"
+pkgname=gmobile
+pkgver=0.7.5
+pkgrel=1
+pkgdesc="Functions useful in mobile related, glib based projects"
+url="https://gitlab.gnome.org/World/Phosh/gmobile"
+arch="all"
+license="GPL-3.0-only"
+makedepends="
+	meson
+	glib-dev
+	json-glib-dev
+	gobject-introspection-dev
+	vala
+	"
+subpackages="
+	$pkgname-dbg
+	$pkgname-dev
+	$pkgname-examples
+	$pkgname-udev
+	"
+replaces="phoc"
+source="https://sources.phosh.mobi/releases/gmobile/gmobile-$pkgver.tar.xz
+	0001-data-add-Motorola-Moto-G42-hawao.patch
+	"
+
+build() {
+	abuild-meson build
+	meson compile -C build
+}
+
+check() {
+	meson test -C build
+}
+
+package() {
+	DESTDIR="$pkgdir" meson install --no-rebuild -C build
+}
+
+examples() {
+	pkgdesc="$pkgdesc (examples)"
+	depends="phoc phosh"
+
+	amove usr/bin
+}
+
+sha512sums="
+ddf45c59065de079ff4b83b9f10086604abd2654e85423d429c7ac09ba2e2338dce806d8e291aba5183fb82fdd38d1c27ea87dc75084214fe8f6a7cc956684a5  gmobile-0.7.5.tar.xz
+c37a629567183f972224323a23d2d7416d022f88eb25af4abf5754c4638f7c5ab0bd7bf3117ec614e34bbc7ac32e3172a708a41b61154aba7333acbe12615276  0001-data-add-Motorola-Moto-G42-hawao.patch
+"
