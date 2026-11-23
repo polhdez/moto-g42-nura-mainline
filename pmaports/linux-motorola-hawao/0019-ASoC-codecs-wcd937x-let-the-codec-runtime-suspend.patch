@@ -1,0 +1,25 @@
+From: postmarketOS hawao port
+Subject: [PATCH] ASoC: codecs: wcd937x: let the codec device runtime suspend
+
+The fork's wcd937x_probe() took an extra runtime PM reference ("TEMP-HOLD"
+test code), so the codec device stayed active forever and never resumed.
+Its DL_FLAG_PM_RUNTIME links to the TX and RX SoundWire devices are only
+taken on a resume, so the TX device (the codec's register interface)
+autosuspended with its regmap in cache-only mode: every mic path write
+(ADC, TX channel, micbias) stayed in the cache, and capture recorded
+digital silence until something else resumed the TX device.
+
+Drop the extra reference, as in mainline.
+---
+diff --git a/sound/soc/codecs/wcd937x.c b/sound/soc/codecs/wcd937x.c
+--- a/sound/soc/codecs/wcd937x.c
++++ b/sound/soc/codecs/wcd937x.c
+@@ -2966,8 +2966,6 @@
+ 	pm_runtime_mark_last_busy(dev);
+ 	pm_runtime_set_active(dev);
+ 	pm_runtime_enable(dev);
+-	/* TEMP-HOLD: pin awake to test whether idle suspend kills the link */
+-	pm_runtime_get_sync(dev);
+ 	pm_runtime_idle(dev);
+ 
+ 	return 0;

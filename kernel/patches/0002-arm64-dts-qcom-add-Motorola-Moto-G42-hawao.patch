@@ -18,7 +18,7 @@ new file mode 100644
 index 000000000..9aebd98de
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts
-@@ -0,0 +1,1047 @@
+@@ -0,0 +1,1051 @@
 +// SPDX-License-Identifier: (GPL-2.0+ OR BSD-3-Clause)
 +/*
 + * Motorola Moto G42 (hawao)
@@ -997,12 +997,16 @@ index 000000000..9aebd98de
 +			reg = <0 3>;
 +
 +			/*
++			 * As stock (wcd937x qcom,tx_swr_ch_map): the TX macro
++			 * reads master port 1 as SWR_MIC0-3 and port 2 as
++			 * SWR_MIC4-7, and the mic paths use SWR_MIC0 (ADC1)
++			 * and SWR_MIC4 (ADC2).
 +			 * WCD9370 TX Port 1 (ADC1)               <=> SWR Port 1
-+			 * WCD9370 TX Port 2 (ADC2, 3)            <=> SWR Port 1
-+			 * WCD9370 TX Port 3 (DMIC0,1,2,3 & MBHC) <=> SWR Port 2
++			 * WCD9370 TX Port 2 (ADC2, 3)            <=> SWR Port 2
++			 * WCD9370 TX Port 3 (DMIC0,1,2,3 & MBHC) <=> SWR Port 3
 +			 * WCD9370 TX Port 4 (DMIC4,5,6,7)        <=> SWR Port 3
 +			 */
-+			qcom,tx-port-mapping = <1 1 2 3>;
++			qcom,tx-port-mapping = <1 2 3 3>;
 +
 +			/*
 +			 * Static channel mapping between slave and master tx
@@ -1011,7 +1015,7 @@ index 000000000..9aebd98de
 +			 * dmic2, dmic3, dmic4, dmic5, dmic6, dmic7.
 +			 */
 +			qcom,tx-channel-mapping = /bits/ 8
-+			<1 2 1 1 2 3 3 4 1 2 3 4>;
++			<1 1 2 1 2 3 3 4 1 2 3 4>;
 +		};
 +	};
 +

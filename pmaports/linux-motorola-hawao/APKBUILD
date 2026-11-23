@@ -2,7 +2,7 @@
 # Kernel for the Motorola Moto G42 (hawao), based on the sm6225-mainline fork
 pkgname=linux-motorola-hawao
 pkgver=7.2.1
-pkgrel=17
+pkgrel=18
 pkgdesc="Motorola Moto G42 mainline kernel (sm6225-mainline fork)"
 arch="aarch64"
 _carch="arm64"
@@ -52,6 +52,7 @@ source="
 	0016-power-supply-bq256xx-limit-charging-by-battery-temperature.patch
 	0017-power-supply-bq256xx-mask-input-DPM-interrupt-pulses.patch
 	0018-rpmsg-glink-keep-channel-references-balanced-across-reopen.patch
+	0019-ASoC-codecs-wcd937x-let-the-codec-runtime-suspend.patch
 	$_config
 	"
 builddir="$srcdir/$_repository-$_commit"
@@ -92,7 +93,7 @@ package() {
 sha512sums="
 f8b9677542b1d477401d0cb2c2f3586898fc8490ca084b113172cb44d2a78b9e67192b6b1d92033ad939fcf0c260fb23de011f6aea9684e4e3d95c313f700d1a  linux-motorola-hawao-f5a976a8334c7563137352eaafe8d49a2a3b8c6a.tar.gz
 ff41ff4337cb7438166dc46c7e674708127225d48715f2872e3ac264e66a5a758c830e43ad34e2759236b00d8a064ef6d165432acc71dc4c408a1be054b1e953  0001-arm64-allow-extending-the-bootloader-command-line.patch
-1d2d37018b7f29ed559e3661d7f5fd4b736a0fecf8df5bbd25edb2d20dec5217a8b15b844f6de7e5f730abc3ee3696073d1c9cb08782b4a21c4376e6142aba65  0002-arm64-dts-qcom-add-Motorola-Moto-G42-hawao.patch
+08dadf40047151165d46303d3a400352c1a3277cbf8ae817ba88017591a0ff981127cac51cea6c42eab619c603b262992ca1eb30e1e40541e5a3297c7923f964  0002-arm64-dts-qcom-add-Motorola-Moto-G42-hawao.patch
 3d821585e4d42d6cbb24d953361611642c7c2138d2e653980933c268747c4709766db08b3174c4aa28df91d7f4569a332bacd65ce6bb8dd4853116a96f9304bb  0003-soc-qcom-match-qcom-khaje-root-compatible.patch
 f7ebc9c441a86a76258971a8e4759ca03fd5b2d3370c4697a98e78b8ed79e7c0ab0ce3677ff2463d988911ac329bd0bdad9528f6058bbad33c2f56f05b9c3959  0004-rpmsg-glink-dont-unregister-rpdev-on-destroy_ept.patch
 d575de9d260301f1d1246fbbe0ea8d2a0b0bf44ff02e2f7b569a780259660d8c8246cb9fcf2d789960e5676a00ea22f2aa7c7161cfbc0468d9e30681ec5e1656  0005-power-supply-add-SM5602-fuel-gauge-driver.patch
@@ -109,5 +110,6 @@ e647b11c5d819a3b76f5484201cf48de1198d2aee9a78f92f5739d58d007b90d96e72264a4286cbf
 4431be4bd61deb0f48facc73c613db15f9caac380da44f5b19e612cbd463a9d5c4f1a684a4f610be3a4393336151c4c19548b64e973c178cbac40a78cd462ce1  0016-power-supply-bq256xx-limit-charging-by-battery-temperature.patch
 529bc85ce775013dad891d009813ebc3189386575e27f7f4ccc80efa78671062d0d54e9ed38fd9054656146c523b0b06000c9e89789e5780ebc3fa6e200373c1  0017-power-supply-bq256xx-mask-input-DPM-interrupt-pulses.patch
 11523286e4e371e91cd37ce7eed0512660dd270bef4fad8037de444326533633bb0e81da5d04716e987087c6f9130d2526146b66f770c12909e49eacafb0d939  0018-rpmsg-glink-keep-channel-references-balanced-across-reopen.patch
+5dd68b46ef4e36e8de39c7ebc1467ac370c404fd820383aa12f757a2125748bf4a4f8407805ceaf1cb8bdae2d4240d99f45d90953b1bb679f6e95d9091e412fc  0019-ASoC-codecs-wcd937x-let-the-codec-runtime-suspend.patch
 11b89bff848b0b68d68808f13a0137f502c336ef884f7b2ccbb7dfb7eb5215fff03e44debcc8d9c3121b45b56b62d2eef48c1282ca4cbea14b0a928902e6c80d  config-motorola-hawao.aarch64
 "
