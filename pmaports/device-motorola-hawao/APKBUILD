@@ -3,7 +3,7 @@ maintainer=""
 pkgname=device-motorola-hawao
 pkgdesc="Motorola Moto G42"
 pkgver=1
-pkgrel=14
+pkgrel=15
 url="https://postmarketos.org"
 license="MIT"
 arch="aarch64"
@@ -89,10 +89,10 @@ phosh() {
 }
 
 openrc() {
-	pkgdesc="Enable rmtfs (modem, WiFi) and hexagonrpcd (sensors) on the Moto G42"
+	pkgdesc="Enable rmtfs (modem, WiFi), the SIM session and hexagonrpcd (sensors) on the Moto G42"
 	install_if="$pkgname=$pkgver-r$pkgrel openrc"
 	# tqftpserv comes from soc-qcom-openrc
-	depends="rmtfs-openrc hexagonrpcd-openrc"
+	depends="rmtfs-openrc hexagonrpcd-openrc msm-modem-uim-selection-openrc"
 	mkdir "$subpkgdir"
 }
 

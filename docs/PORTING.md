@@ -158,6 +158,27 @@ the phone boot-loops (and after a few loops lands in Qualcomm EDL, see §6).
   that left the phone stuck at "org.gtk.vfs.Daemon" with no Phosh. With
   `hung_task_panic` set, it shows up as a reset 40 to 45 s after the
   modem starts instead. The fix is to drop the call, as in mainline.
+* **Modem: unit info in SMEM (patch 0028).** Motorola ships one modem
+  firmware for several SM6225 phones. The modem reads which phone it runs on
+  from SMEM item 134, which Motorola's kernel fills from the bootloader's
+  `/chosen` properties and `androidboot.device/radio/carrier`
+  (`drivers/mmi_info/mmi_unit_info.c`). Without it the modem stays
+  `offline`, reports no bands and refuses `set-online` (DeviceNotReady).
+  Its own log says why: `rfcommon_core.c: Unknown product id: 0`, then
+  `RF_CAP: gw band cap = 0x0`. `motorola-mmi-unit-info` writes the same
+  structure, leaving the serial fields empty. With it the modem reports
+  GSM, WCDMA and LTE bands 1/2/3/5/7/8/20/28/38/40/41 and registers on LTE.
+  The SIM also needs its provisioning session opened (the stock RIL does
+  this), so the device package enables `msm-modem-uim-selection`; without it
+  ModemManager reports `sim-missing` and Phosh hides the modem.
+* **Reading the modem's log (DIAG).** `qcom-diag` (diag-router) plus
+  `tools/modem/diag-capture.py` record the modem's F3 messages from its
+  boot, and `tools/modem/f3-decode.py` decodes them with `qdsp6m.qdb` from
+  the modem partition. Start diag-router and the capture before `rmtfs`,
+  because the modem connects to DIAG only once per boot. diag-router
+  0_git20250324 crashes on "set all message masks" (op 5), so the capture
+  sets each SSID range with op 4. The log can contain SIM identifiers, so
+  captures are kept 0600 and are never committed.
 - **Touch: stock FocalTech frame handling (patch 0009).** Plain
   `edt-ft5x06` left touches stuck after lifting the finger, and once it
   died completely: INT was held low by an unread report after a missed
@@ -342,7 +363,7 @@ output.
 | GPU (Adreno 610) | ✅ | same DRM device as the display |
 | WiFi (WCN3988) | ✅ | 2.4 + 5 GHz; MAC is random until bootmac runs (§3) |
 | Bluetooth (WCN3950) | ✅ | hci_qca on uart3 (cmbtfw13/cmnv13), host-side IBS sleep off (patch 0020, `qcom,no-host-sleep`); scan works, pairing/audio untested |
-| Modem | 🟡 | ModemManager detects it over QMI (untested with a SIM); GLINK reopen fix (patch 0018); AT ports ignored by MM (udev rule). Restarting the modem resets the phone (IPA) |
+| Modem | 🟡 | registers on LTE with the SIM in slot 1 once the unit info is in SMEM (patch 0028, §3); SIM session via `msm-modem-uim-selection`; GLINK reopen fix (patch 0018); AT ports ignored by MM (udev rule). Mobile data, calls and SMS untested. Restarting the modem resets the phone (IPA) |
 | Battery level | ✅ | SM5602 fuel gauge (patch 0005), read-only: Android/ABL configure it |
 | Charging | ✅ | SGM41542 via `bq256xx` (patches 0006, 0013, 0016, 0017): input limit by adapter type (SGM7220 via tusb320), stock battery-temperature zones |
 | Audio: speaker + earpiece | ✅ | AW88261 amps on primary MI2S (patches 0010, 0011, §3); UCM in device-motorola-hawao: Speaker = both amps (stereo), Earpiece = top amp only |
