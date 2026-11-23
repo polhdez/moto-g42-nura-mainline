@@ -3,4 +3,7 @@
 # firmware runs on the modem DSP, so WiFi needs this. tqftpserv is enabled
 # by soc-qcom-openrc.
 rc-update add rmtfs default
+# Serves the sensor registry to the ADSP sensor core. Without it the SSC
+# never finishes starting and the ADSP never sleeps.
+rc-update add hexagonrpcd-adsp-sensorspd default
 exit 0

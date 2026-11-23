@@ -1,0 +1,4 @@
+# iio-sensor-proxy with libssc: accelerometer mount matrix. The sensor core
+# reports Android axes (flat face up: Z = +g; top pointing left: X = +g);
+# verified with monitor-sensor in all four orientations.
+SUBSYSTEM=="misc", KERNEL=="fastrpc-*", ENV{ACCEL_MOUNT_MATRIX}+="-1, 0, 0; 0, -1, 0; 0, 0, -1"

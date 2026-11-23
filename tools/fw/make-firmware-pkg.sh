@@ -10,6 +10,13 @@
 #   dsp/           <- /vendor/dsp
 #   bt_firmware/   <- /vendor/bt_firmware (image/)
 #   firmware/      <- /vendor/firmware
+#   sensors/       <- the sensor core (SSC) files hexagonrpcd serves:
+#     config/        <- /vendor/etc/sensors/config
+#     sns_reg.conf   <- /vendor/etc/sensors/sns_reg_config
+#     registry/      <- /mnt/vendor/persist/sensors/registry/registry
+#                       (this phone's factory sensor calibration)
+#                     tools/fw/extract-sensors.sh fills it from partition
+#                     images when there is no running Android to pull from
 # e.g.  adb root; for d in firmware_mnt dsp bt_firmware firmware; do
 #         adb pull /vendor/$d <dump-dir>/$d; done
 set -e
@@ -35,6 +42,17 @@ cp "$dump"/bt_firmware/image/*.tlv "$dump"/bt_firmware/image/*.bin "$pkg/files/"
 cp "$dump"/firmware/focaltech-*-hawao.bin "$dump"/firmware/aw882xx*.bin "$pkg/files/" 2>/dev/null || true
 cp "$dump"/firmware/a630_sqe.fw "$pkg/files/"
 
+# Sensor core files, as one tarball (subdirectories; abuild unpacks it)
+for f in config sns_reg.conf registry; do
+	[ -e "$dump/sensors/$f" ] || {
+		echo "missing $dump/sensors/$f (see tools/fw/extract-sensors.sh)" >&2
+		exit 1
+	}
+done
+tar -C "$dump" --owner=0 --group=0 --mode=u+rw,go+r,a+X --sort=name \
+	-czf "$pkg/files/hexagonfs-sensors.tar.gz" \
+	sensors/config sensors/sns_reg.conf sensors/registry
+
 cd "$pkg"
 {
 cat <<'EOF'
@@ -42,12 +60,13 @@ cat <<'EOF'
 # own firmware partitions. Do not publish the resulting package.
 pkgname=firmware-motorola-hawao
 pkgver=1
-pkgrel=2
+pkgrel=3
 pkgdesc="Firmware for the Motorola Moto G42 (hawao), extracted from the device"
 url="https://postmarketos.org"
 arch="aarch64"
 license="proprietary"
 options="!check !strip !archcheck !tracedeps pmb:cross-native"
+subpackages="$pkgname-sensors:sensors"
 EOF
 printf 'source="\n'
 for f in files/*; do printf '\t%s\n' "$(basename "$f")"; done
@@ -74,6 +93,16 @@ package() {
 	for f in focaltech-*.bin aw882xx*.bin; do
 		[ -e "$f" ] && install -Dm644 "$f" "$pkgdir/lib/firmware/$f"
 	done
+}
+
+sensors() {
+	pkgdesc="Moto G42 sensor core config and calibration (hexagonrpcd)"
+	# Root given to hexagonrpcd by device-motorola-hawao
+	_hfs="$subpkgdir"/usr/share/qcom/sm6225/Motorola/hawao
+	mkdir -p "$_hfs"
+	cp -r "$srcdir"/sensors "$_hfs"/
+	find "$_hfs" -type d -exec chmod 755 {} +
+	find "$_hfs" -type f -exec chmod 644 {} +
 }
 EOF
 } > APKBUILD

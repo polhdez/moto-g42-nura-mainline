@@ -17,7 +17,8 @@ way to write userdata on this phone.
 ## Quick start
 
 Requirements: `pmbootstrap` ≥ 3.11, `fastboot`, `avbtool`, a pmaports checkout, and a
-dump of the phone's firmware partitions (see `tools/fw/make-firmware-pkg.sh`).
+dump of the phone's firmware partitions and sensor files (see
+`tools/fw/make-firmware-pkg.sh` and `tools/fw/extract-sensors.sh`).
 
 ```sh
 git clone <this repo> hawao-mainline && cd hawao-mainline

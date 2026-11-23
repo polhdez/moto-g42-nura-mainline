@@ -3,7 +3,7 @@ maintainer=""
 pkgname=device-motorola-hawao
 pkgdesc="Motorola Moto G42"
 pkgver=1
-pkgrel=13
+pkgrel=14
 url="https://postmarketos.org"
 license="MIT"
 arch="aarch64"
@@ -12,6 +12,9 @@ depends="
 	alsa-ucm-conf
 	linux-motorola-hawao
 	android-tools-mkbootimg
+	hexagonrpcd
+	hexagonrpcd-udev
+	iio-sensor-proxy
 	postmarketos-base
 	soc-qcom-qbootctl
 	rmtfs
@@ -23,7 +26,7 @@ subpackages="
 	$pkgname-phosh
 	$pkgname-openrc
 	"
-install="$pkgname-openrc.post-install"
+install="$pkgname-openrc.post-install $pkgname-openrc.post-upgrade"
 # dtbo.img: single overlay built from dtbo.dts with
 #   dtc -@ -I dts -O dtb -o dtbo.dtbo dtbo.dts
 #   mkdtboimg create dtbo.img --page_size=4096 dtbo.dtbo
@@ -37,6 +40,8 @@ source="
 	90-motorola-hawao-modem.rules
 	ucm/hawao.conf
 	ucm/HiFi.conf
+	81-libssc-motorola-hawao.rules
+	hexagonrpcd-adsp-sensorspd.conf
 "
 
 build() {
@@ -57,6 +62,24 @@ package() {
 	mkdir -p "$pkgdir"/usr/share/alsa/ucm2/conf.d/sm4250
 	ln -s ../../Motorola/hawao/hawao.conf \
 		"$pkgdir"/usr/share/alsa/ucm2/conf.d/sm4250/Motorola-Moto-G42.conf
+
+	# Sensors: the ADSP sensor core reads its config through hexagonrpcd
+	install -Dm644 "$srcdir"/81-libssc-motorola-hawao.rules \
+		"$pkgdir"/usr/lib/udev/rules.d/81-libssc-motorola-hawao.rules
+	install -Dm644 "$srcdir"/hexagonrpcd-adsp-sensorspd.conf \
+		"$pkgdir"/usr/share/hexagonrpcd/hexagonrpcd-adsp-sensorspd.conf
+	# The SSC reads these from /sys/devices/soc0 on Android, where the
+	# vendor socinfo driver provides them; mainline doesn't. Values are
+	# what that driver prints for this SoC (soc_id 518, hw platform 34 =
+	# IDP, subtype 0, platform version 0x10000).
+	_soc="$pkgdir"/usr/share/qcom/sm6225/Motorola/hawao/socinfo
+	mkdir -p "$_soc"
+	echo IDP > "$_soc"/hw_platform
+	echo Unknown > "$_soc"/platform_subtype
+	echo 0 > "$_soc"/platform_subtype_id
+	echo 65536 > "$_soc"/platform_version
+	echo 518 > "$_soc"/soc_id
+	echo 1.0 > "$_soc"/revision
 }
 
 phosh() {
@@ -66,16 +89,16 @@ phosh() {
 }
 
 openrc() {
-	pkgdesc="Enable rmtfs for the Moto G42 modem (WiFi firmware runs on it)"
+	pkgdesc="Enable rmtfs (modem, WiFi) and hexagonrpcd (sensors) on the Moto G42"
 	install_if="$pkgname=$pkgver-r$pkgrel openrc"
 	# tqftpserv comes from soc-qcom-openrc
-	depends="rmtfs-openrc"
+	depends="rmtfs-openrc hexagonrpcd-openrc"
 	mkdir "$subpkgdir"
 }
 
 nonfree_firmware() {
-	pkgdesc="Remoteproc, GPU, WiFi and Bluetooth firmware (from the device)"
-	depends="firmware-motorola-hawao linux-firmware-ath10k"
+	pkgdesc="Remoteproc, GPU, WiFi, Bluetooth and sensor firmware (from the device)"
+	depends="firmware-motorola-hawao firmware-motorola-hawao-sensors linux-firmware-ath10k"
 	mkdir "$subpkgdir"
 }
 
@@ -88,4 +111,6 @@ d1e9159da4f6d6279a3ca7481eb7905f2df9354973855cc9d3bbccdfbdd511189e6f612dd5d194e7
 aca3b316d040a51b946397fc5a95df654cfde71886d4b54c9a81b802d0ae1b9da927d3c0839693b4246c3855f483bd60bf0f2e21517e834ad2fbd3af4c175ebd  90-motorola-hawao-modem.rules
 5bd1236b7634fdd5b8c25be22ca615d6e1271345065f8a99afe14549a96623ede4e4254bf9c2f374f7cb5938b6e6956fd52548d535d48903518f34a69a9b31f6  hawao.conf
 f0975c5afd6773a7e1aa7aad69bfa48b3e65dcd192448a8200f587756d4aafcd3741d4388d74500b2a99a8b4668bddff5c6c5578998cd5d7cffd1e95b916f1ec  HiFi.conf
+57a03600d52d273554f5823b39b6b1c9cdb5db966ee1fa141e0a7db49ab0393416ef5a74ee55721d7a1761fccf5aacfca2daaffbb4f3f1ccb5d3fdc419e4b896  81-libssc-motorola-hawao.rules
+32aea0eaaf3a4229c677bdf901e2187f9d0f514365d1620232ff8df36449df14d01a6f3f4e21c85a2950ecc476c31d2d34d1b95efcd9a277764b22292dd3a0ef  hexagonrpcd-adsp-sensorspd.conf
 "

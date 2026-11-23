@@ -8,6 +8,7 @@ to touch the buttons unless a kernel fails to boot.
 ## 0. One-time setup
 
 ```sh
+tools/fw/extract-sensors.sh <vendor.img> <persist.img> <fw-dump>  # sensor files (or adb pull, see script)
 tools/fw/make-firmware-pkg.sh <fw-dump> <pmaports>   # firmware-motorola-hawao from your phone
 tools/setup-pmaports.sh <pmaports>
 tools/nura-install.sh            # the standard pmbootstrap install + flasher (wipes userdata)
@@ -75,7 +76,7 @@ Ordered so each step unlocks the next. Firmware paths are those installed by
 | 7 | Charging, battery (**works**: SM5602 gauge, SGM41542 via bq256xx; Type-C current detection missing) | SGM41542 charger, SM5602 fuel gauge, SGM7220 Type-C: new drivers or ports from `$REF_KERNEL` (`ref.sh src sgm4154x`) | – | `upower -d` |
 | 8 | Modem | `&remoteproc_mpss` running + IPA | ModemManager, `qrtr` | `mmcli -m any` |
 | 9 | Audio | LPASS + q6afe DAIs (spesn sound node), AW882xx amp driver | ADSP up, `alsa-ucm-conf` profile | `aplay -l` |
-| 10 | Sensors, cameras, fingerprint | later | | |
+| 10 | Sensors (**works**), cameras, fingerprint | sensors: none (ADSP SSC) | sensors: `hexagonrpcd` + config/registry from vendor/persist (PORTING.md §3) | `ssccli --sensor accelerometer`, `monitor-sensor` |
 
 Steps 2 to 4 need no new drivers, only DT and firmware. They're the fastest
 wins after the keys.
