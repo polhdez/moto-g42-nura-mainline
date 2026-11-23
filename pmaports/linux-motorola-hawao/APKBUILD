@@ -2,7 +2,7 @@
 # Kernel for the Motorola Moto G42 (hawao), based on the sm6225-mainline fork
 pkgname=linux-motorola-hawao
 pkgver=7.2.1
-pkgrel=20
+pkgrel=21
 pkgdesc="Motorola Moto G42 mainline kernel (sm6225-mainline fork)"
 arch="aarch64"
 _carch="arm64"
@@ -54,6 +54,7 @@ source="
 	0018-rpmsg-glink-keep-channel-references-balanced-across-reopen.patch
 	0019-ASoC-codecs-wcd937x-let-the-codec-runtime-suspend.patch
 	0020-Bluetooth-hci_qca-optionally-keep-the-host-side-of-IBS-awake.patch
+	0021-leds-flash-add-OCP81373-AW36514-torch-driver.patch
 	$_config
 	"
 builddir="$srcdir/$_repository-$_commit"
@@ -94,7 +95,7 @@ package() {
 sha512sums="
 f8b9677542b1d477401d0cb2c2f3586898fc8490ca084b113172cb44d2a78b9e67192b6b1d92033ad939fcf0c260fb23de011f6aea9684e4e3d95c313f700d1a  linux-motorola-hawao-f5a976a8334c7563137352eaafe8d49a2a3b8c6a.tar.gz
 ff41ff4337cb7438166dc46c7e674708127225d48715f2872e3ac264e66a5a758c830e43ad34e2759236b00d8a064ef6d165432acc71dc4c408a1be054b1e953  0001-arm64-allow-extending-the-bootloader-command-line.patch
-d3d4f22d224bd3fb896063157e369958c5c2ce1fdcedf6a6f3aab12d3e2c44dafc9f95e39ff94995bc1d8970b1c98a8fe4db5b5453ecacb3f8624dd4ed5ca536  0002-arm64-dts-qcom-add-Motorola-Moto-G42-hawao.patch
+f9f0adba4704830e1ef692bc7e3af45a45ba35dd88bf643d57e62c79ce27dfb1dde883332c846f267a03c149c700f21d0c89970bae0b8c153c59e36096283eca  0002-arm64-dts-qcom-add-Motorola-Moto-G42-hawao.patch
 3d821585e4d42d6cbb24d953361611642c7c2138d2e653980933c268747c4709766db08b3174c4aa28df91d7f4569a332bacd65ce6bb8dd4853116a96f9304bb  0003-soc-qcom-match-qcom-khaje-root-compatible.patch
 f7ebc9c441a86a76258971a8e4759ca03fd5b2d3370c4697a98e78b8ed79e7c0ab0ce3677ff2463d988911ac329bd0bdad9528f6058bbad33c2f56f05b9c3959  0004-rpmsg-glink-dont-unregister-rpdev-on-destroy_ept.patch
 d575de9d260301f1d1246fbbe0ea8d2a0b0bf44ff02e2f7b569a780259660d8c8246cb9fcf2d789960e5676a00ea22f2aa7c7161cfbc0468d9e30681ec5e1656  0005-power-supply-add-SM5602-fuel-gauge-driver.patch
@@ -113,5 +114,6 @@ e647b11c5d819a3b76f5484201cf48de1198d2aee9a78f92f5739d58d007b90d96e72264a4286cbf
 11523286e4e371e91cd37ce7eed0512660dd270bef4fad8037de444326533633bb0e81da5d04716e987087c6f9130d2526146b66f770c12909e49eacafb0d939  0018-rpmsg-glink-keep-channel-references-balanced-across-reopen.patch
 5dd68b46ef4e36e8de39c7ebc1467ac370c404fd820383aa12f757a2125748bf4a4f8407805ceaf1cb8bdae2d4240d99f45d90953b1bb679f6e95d9091e412fc  0019-ASoC-codecs-wcd937x-let-the-codec-runtime-suspend.patch
 2f7ad3ec6ac96496848d161a835320dec90c7a9b53d88715abd2107ae441f1bdae51013b82fa5211337dd05ee4a0601b77ddac32a65467583ba37010016d0c7d  0020-Bluetooth-hci_qca-optionally-keep-the-host-side-of-IBS-awake.patch
-3120769a6659646d0e82700dc746c5d0b01f38d3489f4d60a507586cb3e08569fb6ddb18b4cf2ac4702ea04a6794123146d1d7d03edeb571ad1f0b7b3b1492bf  config-motorola-hawao.aarch64
+3033ed5836fbdb00eae42ddb291b36895d92631db621398cbf13f373bd646a31eaa5505570a0c92b735b4e3fda47b9fae32d429db33b64ac08e8843ce0ceb1d7  0021-leds-flash-add-OCP81373-AW36514-torch-driver.patch
+adc66a8e7461bb14b153f320e395c929b773f43b74531bf1e60e571981cfecfaa89a915546e31311615260deb1481ca4f160c85c5414eb9e850358e028f91bba  config-motorola-hawao.aarch64
 "

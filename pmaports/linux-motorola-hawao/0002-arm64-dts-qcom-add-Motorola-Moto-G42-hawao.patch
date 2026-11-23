@@ -18,7 +18,7 @@ new file mode 100644
 index 000000000..9aebd98de
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts
-@@ -0,0 +1,1166 @@
+@@ -0,0 +1,1216 @@
 +// SPDX-License-Identifier: (GPL-2.0+ OR BSD-3-Clause)
 +/*
 + * Motorola Moto G42 (hawao)
@@ -30,6 +30,7 @@ index 000000000..9aebd98de
 +/dts-v1/;
 +
 +#include <dt-bindings/gpio/gpio.h>
++#include <dt-bindings/leds/common.h>
 +#include <dt-bindings/input/input.h>
 +#include <dt-bindings/sound/qcom,q6afe.h>
 +#include <dt-bindings/sound/qcom,q6asm.h>
@@ -259,6 +260,40 @@ index 000000000..9aebd98de
 +	 * gpio25 (2.6 V). gpio97 adds 3.0 V only for pulses up to 80 ms;
 +	 * the plain 2.6 V supply is what stock uses for longer ones.
 +	 */
++	/*
++	 * The flash LED driver sits on camera CCI master 1 (gpio29 SDA,
++	 * gpio30 SCL). The CCI needs the camera clock controller, which
++	 * mainline lacks for this SoC: bit-bang it.
++	 */
++	flash_i2c: i2c-flash {
++		compatible = "i2c-gpio";
++		sda-gpios = <&tlmm 29 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
++		scl-gpios = <&tlmm 30 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
++		i2c-gpio,delay-us = <5>;
++		pinctrl-0 = <&flash_i2c_default>;
++		pinctrl-names = "default";
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		/* OCP81373 (stock also fits an AW36514); ID 0x3a here */
++		led-controller@63 {
++			compatible = "ocs,ocp81373";
++			reg = <0x63>;
++			/* stock powers up both custom GPIOs before I2C */
++			enable-gpios = <&tlmm 85 GPIO_ACTIVE_HIGH>,
++				       <&tlmm 93 GPIO_ACTIVE_HIGH>;
++			pinctrl-0 = <&flash_en_default>;
++			pinctrl-names = "default";
++
++			led {
++				function = LED_FUNCTION_TORCH;
++				color = <LED_COLOR_ID_WHITE>;
++				/* ~2.92 mA steps; keep continuous use cool */
++				led-max-microamp = <200000>;
++			};
++		};
++	};
++
 +	vibrator {
 +		compatible = "gpio-vibrator";
 +		enable-gpios = <&tlmm 25 GPIO_ACTIVE_HIGH>;
@@ -283,6 +318,21 @@ index 000000000..9aebd98de
 +};
 +
 +&tlmm {
++	flash_i2c_default: flash-i2c-default-state {
++		pins = "gpio29", "gpio30";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-pull-up;
++	};
++
++	flash_en_default: flash-en-default-state {
++		pins = "gpio85", "gpio93";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++		output-low;
++	};
++
 +	/*
 +	 * Bluetooth UART: keep RX pulled up so it doesn't float (noise reads
 +	 * as frames) while the WCN3950 is powered down.

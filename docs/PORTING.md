@@ -308,7 +308,7 @@ output.
 | Audio: headphone jack | ✅ | WCD9370 on SoundWire behind the RX macro, jack detection works, PulseAudio switches automatically |
 | Audio: mics | 🟡 | bottom + top mic work (patch 0019, stock TX port map), in the UCM; the headset mic is detected but records silence |
 | Vibrator | ✅ | `gpio-vibrator` on gpio25 (stock 2.6 V motor supply); feedbackd uses it |
-| Flashlight | ❌ | stock: GPIO flash IC (gpio85/gpio93) |
+| Flashlight | ✅ | OCP81373 (LM3644 layout) on bit-banged CCI1 (i2c-gpio, gpio29/30), new torch driver (patch 0021), `white:torch` up to ~200 mA; Phosh toggle works |
 | Suspend (deep) | ❓ | untested |
 | USB host / OTG | ❌ | peripheral mode forced |
 | NFC | ❌ | Samsung sec-nfc (N5) on I²C |
