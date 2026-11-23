@@ -309,7 +309,7 @@ output.
 | Audio: mics | 🟡 | bottom + top mic work (patch 0019, stock TX port map), in the UCM; the headset mic is detected but records silence |
 | Vibrator | ✅ | `gpio-vibrator` on gpio25 (stock 2.6 V motor supply); feedbackd uses it |
 | Flashlight | ✅ | OCP81373 (LM3644 layout) on bit-banged CCI1 (i2c-gpio, gpio29/30), new torch driver (patch 0021), `white:torch` up to ~200 mA; Phosh toggle works |
-| Suspend (deep) | ❓ | untested |
+| Suspend (deep) | ⚠️ | suspend/resume works, RTC + power key wake via the MPM (patches 0022–0027); USB, BT and audio survive. The SoC never reaches XO shutdown/VDD min yet: the ADSP never sleeps (not audio, not the SSC sleepstate handshake), MPSS state unknown |
 | USB host / OTG | ❌ | peripheral mode forced |
 | NFC | ❌ | Samsung sec-nfc (N5) on I²C |
 | Cameras, fingerprint (Egistec), sensors (ADSP SSC) | ❌ | |

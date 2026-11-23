@@ -2,7 +2,7 @@
 # Kernel for the Motorola Moto G42 (hawao), based on the sm6225-mainline fork
 pkgname=linux-motorola-hawao
 pkgver=7.2.1
-pkgrel=21
+pkgrel=22
 pkgdesc="Motorola Moto G42 mainline kernel (sm6225-mainline fork)"
 arch="aarch64"
 _carch="arm64"
@@ -55,6 +55,12 @@ source="
 	0019-ASoC-codecs-wcd937x-let-the-codec-runtime-suspend.patch
 	0020-Bluetooth-hci_qca-optionally-keep-the-host-side-of-IBS-awake.patch
 	0021-leds-flash-add-OCP81373-AW36514-torch-driver.patch
+	0022-usb-dwc3-qcom-legacy-restore-QSCRATCH-on-resume.patch
+	0023-serial-qcom-geni-power-down-the-SE-in-system-suspend.patch
+	0024-soc-qcom-smp2p-only-reset-inbound-state-on-remote-restart.patch
+	0025-soc-qcom-add-SMP2P-sleep-state-driver.patch
+	0026-soundwire-ASoC-lpass-macros-drop-the-fork-runtime-PM-holds.patch
+	0027-arm64-dts-qcom-sm6225-add-MPM-RPM-master-stats-and-sleepstate.patch
 	$_config
 	"
 builddir="$srcdir/$_repository-$_commit"
@@ -95,7 +101,7 @@ package() {
 sha512sums="
 f8b9677542b1d477401d0cb2c2f3586898fc8490ca084b113172cb44d2a78b9e67192b6b1d92033ad939fcf0c260fb23de011f6aea9684e4e3d95c313f700d1a  linux-motorola-hawao-f5a976a8334c7563137352eaafe8d49a2a3b8c6a.tar.gz
 ff41ff4337cb7438166dc46c7e674708127225d48715f2872e3ac264e66a5a758c830e43ad34e2759236b00d8a064ef6d165432acc71dc4c408a1be054b1e953  0001-arm64-allow-extending-the-bootloader-command-line.patch
-f9f0adba4704830e1ef692bc7e3af45a45ba35dd88bf643d57e62c79ce27dfb1dde883332c846f267a03c149c700f21d0c89970bae0b8c153c59e36096283eca  0002-arm64-dts-qcom-add-Motorola-Moto-G42-hawao.patch
+8e4b1cdc8c8eaaa49d759f6b5a4cd5f8c401e5da11a5fd9b5af238159672ebbe4f4d0c25309e4228a0b0b2b2c3cf521dbd4a5404a0f9cf6a2e63ee233d527387  0002-arm64-dts-qcom-add-Motorola-Moto-G42-hawao.patch
 3d821585e4d42d6cbb24d953361611642c7c2138d2e653980933c268747c4709766db08b3174c4aa28df91d7f4569a332bacd65ce6bb8dd4853116a96f9304bb  0003-soc-qcom-match-qcom-khaje-root-compatible.patch
 f7ebc9c441a86a76258971a8e4759ca03fd5b2d3370c4697a98e78b8ed79e7c0ab0ce3677ff2463d988911ac329bd0bdad9528f6058bbad33c2f56f05b9c3959  0004-rpmsg-glink-dont-unregister-rpdev-on-destroy_ept.patch
 d575de9d260301f1d1246fbbe0ea8d2a0b0bf44ff02e2f7b569a780259660d8c8246cb9fcf2d789960e5676a00ea22f2aa7c7161cfbc0468d9e30681ec5e1656  0005-power-supply-add-SM5602-fuel-gauge-driver.patch
@@ -113,7 +119,13 @@ e647b11c5d819a3b76f5484201cf48de1198d2aee9a78f92f5739d58d007b90d96e72264a4286cbf
 529bc85ce775013dad891d009813ebc3189386575e27f7f4ccc80efa78671062d0d54e9ed38fd9054656146c523b0b06000c9e89789e5780ebc3fa6e200373c1  0017-power-supply-bq256xx-mask-input-DPM-interrupt-pulses.patch
 11523286e4e371e91cd37ce7eed0512660dd270bef4fad8037de444326533633bb0e81da5d04716e987087c6f9130d2526146b66f770c12909e49eacafb0d939  0018-rpmsg-glink-keep-channel-references-balanced-across-reopen.patch
 5dd68b46ef4e36e8de39c7ebc1467ac370c404fd820383aa12f757a2125748bf4a4f8407805ceaf1cb8bdae2d4240d99f45d90953b1bb679f6e95d9091e412fc  0019-ASoC-codecs-wcd937x-let-the-codec-runtime-suspend.patch
-2f7ad3ec6ac96496848d161a835320dec90c7a9b53d88715abd2107ae441f1bdae51013b82fa5211337dd05ee4a0601b77ddac32a65467583ba37010016d0c7d  0020-Bluetooth-hci_qca-optionally-keep-the-host-side-of-IBS-awake.patch
+e169c3720243623d5c89b0ca954cac9c86e027eca14cef7933d39f5ad3da63849f37e0388f31951743fde6b08c3bb7f91b7b4ad4e72e2861ead4e0874990df32  0020-Bluetooth-hci_qca-optionally-keep-the-host-side-of-IBS-awake.patch
 3033ed5836fbdb00eae42ddb291b36895d92631db621398cbf13f373bd646a31eaa5505570a0c92b735b4e3fda47b9fae32d429db33b64ac08e8843ce0ceb1d7  0021-leds-flash-add-OCP81373-AW36514-torch-driver.patch
-adc66a8e7461bb14b153f320e395c929b773f43b74531bf1e60e571981cfecfaa89a915546e31311615260deb1481ca4f160c85c5414eb9e850358e028f91bba  config-motorola-hawao.aarch64
+5d47612c62036bff8f2ca30c2c6dcb2c50742b2915557f7e162505c718624a73eb11bb9038540a6eb4bbbf44b6a77534db087c29c0c47d491cb8a6d6b90b3fe0  0022-usb-dwc3-qcom-legacy-restore-QSCRATCH-on-resume.patch
+13e560cbfb0ca775574334157d84274df72480ceb32ea990845ed33f5363be4678d6e9d10f2df8dc2cbe2565878037a7d8dd30cd16ca4eaaf38c12f24df7b1dd  0023-serial-qcom-geni-power-down-the-SE-in-system-suspend.patch
+4978d7bc6d77ada540ae8a9254560492e48539dcf9147909ffa91ffc95c1465c6a637149627a541c3efc30779ae7b002485aa9b6c4457070f88be8083cf6760e  0024-soc-qcom-smp2p-only-reset-inbound-state-on-remote-restart.patch
+e125b78564c46495bfdbafda84c7a5b70818dcbfcbea5abe6eee894337c7d187a396d92067b75b2de22b114817208917a29df3e372bf123f946f5b2a33240820  0025-soc-qcom-add-SMP2P-sleep-state-driver.patch
+0e2e57b1ee4ddc77373343a5739ac54dd0e57bcba84e2b4e31b17390f5d2ae302dc3c2a1788c2d88a27e38d6eaae3a175034fff70267d4fbcb362665006d0c25  0026-soundwire-ASoC-lpass-macros-drop-the-fork-runtime-PM-holds.patch
+f32beb2a2d251ebabca0e65b9b54794f91eb3694af97efd525d403412d8d557cdc53045313f9baba9771cd77afdf573b01441feddcbc2a68ea46b540733e81e3  0027-arm64-dts-qcom-sm6225-add-MPM-RPM-master-stats-and-sleepstate.patch
+3eb12c30a19e0aa209f82e5cfc6f5e8ff00e8ae0ce327edd3b0a282a8cfaeced800b6530e7c5674f7376cfaaf68345e61052515bdd36b465d5747f728faeeb0a  config-motorola-hawao.aarch64
 "

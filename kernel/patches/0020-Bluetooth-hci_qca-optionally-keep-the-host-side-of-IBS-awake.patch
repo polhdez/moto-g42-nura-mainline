@@ -9,11 +9,13 @@ without a reboot. The firmware and NVM are the same files stock loads.
 
 Add a "qcom,no-host-sleep" property that skips the host's TX idle sleep.
 The controller still sleeps its own TX side and wakes the host as usual.
+The suspend path would send the same SLEEP_IND, so skip it there too.
 ---
 diff --git a/drivers/bluetooth/hci_qca.c b/drivers/bluetooth/hci_qca.c
+index 1222f9780..1e3df4ae8 100644
 --- a/drivers/bluetooth/hci_qca.c
 +++ b/drivers/bluetooth/hci_qca.c
-@@ -149,6 +149,7 @@
+@@ -149,6 +149,7 @@ struct qca_data {
  	bool tx_vote;		/* Clock must be on for TX */
  	bool rx_vote;		/* Clock must be on for RX */
  	struct timer_list tx_idle_timer;
@@ -21,7 +23,7 @@ diff --git a/drivers/bluetooth/hci_qca.c b/drivers/bluetooth/hci_qca.c
  	u32 tx_idle_delay;
  	struct timer_list wake_retrans_timer;
  	u32 wake_retrans;
-@@ -229,6 +230,7 @@
+@@ -229,6 +230,7 @@ struct qca_serdev {
  	u32 oper_speed;
  	bool bdaddr_property_broken;
  	bool support_hfp_hw_offload;
@@ -29,7 +31,7 @@ diff --git a/drivers/bluetooth/hci_qca.c b/drivers/bluetooth/hci_qca.c
  	const char *firmware_name[2];
  };
  
-@@ -484,6 +486,13 @@
+@@ -484,6 +486,13 @@ static void hci_ibs_tx_idle_timeout(struct timer_list *t)
  
  	switch (qca->tx_ibs_state) {
  	case HCI_IBS_TX_AWAKE:
@@ -43,7 +45,7 @@ diff --git a/drivers/bluetooth/hci_qca.c b/drivers/bluetooth/hci_qca.c
  		/* TX_IDLE, go to SLEEP */
  		if (send_hci_ibs_cmd(HCI_IBS_SLEEP_IND, hu) < 0) {
  			BT_ERR("Failed to send SLEEP to device");
-@@ -637,6 +646,8 @@
+@@ -637,6 +646,8 @@ static int qca_open(struct hci_uart *hu)
  
  		if (qcadev->oper_speed)
  			hu->oper_speed = qcadev->oper_speed;
@@ -52,7 +54,7 @@ diff --git a/drivers/bluetooth/hci_qca.c b/drivers/bluetooth/hci_qca.c
  	}
  
  	timer_setup(&qca->wake_retrans_timer, hci_ibs_wake_retrans_timeout, 0);
-@@ -2413,6 +2424,8 @@
+@@ -2413,6 +2424,8 @@ static int qca_serdev_probe(struct serdev_device *serdev)
  
  	qcadev->bdaddr_property_broken = device_property_read_bool(&serdev->dev,
  			"qcom,local-bd-address-broken");
@@ -61,3 +63,14 @@ diff --git a/drivers/bluetooth/hci_qca.c b/drivers/bluetooth/hci_qca.c
  
  	if (data)
  		qcadev->btsoc_type = data->soc_type;
+@@ -2704,6 +2717,10 @@ static int __maybe_unused qca_suspend(struct device *dev)
+ 	case HCI_IBS_TX_AWAKE:
+ 		timer_delete(&qca->tx_idle_timer);
+ 
++		/* It would not wake up again: see hci_ibs_tx_idle_timeout() */
++		if (qca->no_host_sleep)
++			break;
++
+ 		serdev_device_write_flush(hu->serdev);
+ 		cmd = HCI_IBS_SLEEP_IND;
+ 		ret = serdev_device_write_buf(hu->serdev, &cmd, sizeof(cmd));

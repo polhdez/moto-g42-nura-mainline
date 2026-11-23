@@ -1,0 +1,32 @@
+From: postmarketOS hawao port
+Subject: [PATCH] soc: qcom: smp2p: only reset the inbound state on a remote restart
+
+qcom_smp2p_check_ssr() cleared the last value of every inbound entry on
+each interrupt, not only when the remote restarted. Any later notification
+then re-fired all set bits as new rising edges: the ADSP signalled
+"ready" and "handover" once a second ("Handover signaled, but it already
+happened"). Clear them only when a restart is detected.
+---
+diff --git a/drivers/soc/qcom/smp2p.c b/drivers/soc/qcom/smp2p.c
+index af0ceeaf6..7d9bbba24 100644
+--- a/drivers/soc/qcom/smp2p.c
++++ b/drivers/soc/qcom/smp2p.c
+@@ -194,13 +194,17 @@ static bool qcom_smp2p_check_ssr(struct qcom_smp2p *smp2p)
+ 
+ 	restart_done = in->flags & BIT(SMP2P_FLAGS_RESTART_DONE_BIT);
+ 	restart = restart_done != smp2p->ssr_ack;
++	if (!restart)
++		return false;
++
++	/* The remote restarted: its entries start over from zero */
+ 	list_for_each_entry(entry, &smp2p->inbound, node) {
+ 		if (!entry->value)
+ 			continue;
+ 		entry->last_value = 0;
+ 	}
+ 
+-	return restart;
++	return true;
+ }
+ 
+ static void qcom_smp2p_do_ssr_ack(struct qcom_smp2p *smp2p)

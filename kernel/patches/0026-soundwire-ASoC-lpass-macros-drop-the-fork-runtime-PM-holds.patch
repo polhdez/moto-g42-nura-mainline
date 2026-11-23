@@ -1,0 +1,61 @@
+From: postmarketOS hawao port
+Subject: [PATCH] soundwire: qcom / ASoC: lpass macros: drop the fork's runtime PM holds
+
+The fork's qcom_swrm_probe() and the RX, TX and VA macro probes took an
+extra runtime PM reference ("TEMP-HOLD", a leftover debugging aid, like
+the one patch 0019 removes from wcd937x). It kept both SoundWire masters
+and all three macros active forever, with their LPASS clocks requested
+from the ADSP. Drop it so they runtime-suspend when audio is idle.
+---
+diff --git a/drivers/soundwire/qcom.c b/drivers/soundwire/qcom.c
+index 8b0683ae6..bbb7db33d 100644
+--- a/drivers/soundwire/qcom.c
++++ b/drivers/soundwire/qcom.c
+@@ -1692,8 +1692,6 @@ static int qcom_swrm_probe(struct platform_device *pdev)
+ 	pm_runtime_mark_last_busy(dev);
+ 	pm_runtime_set_active(dev);
+ 	pm_runtime_enable(dev);
+-	/* TEMP-HOLD: pin awake to test whether idle suspend kills the link */
+-	pm_runtime_get_sync(dev);
+ 
+ #ifdef CONFIG_DEBUG_FS
+ 	ctrl->debugfs = debugfs_create_dir("qualcomm-sdw", ctrl->bus.debugfs);
+diff --git a/sound/soc/codecs/lpass-rx-macro.c b/sound/soc/codecs/lpass-rx-macro.c
+index 1f4641f00..6233aa9f5 100644
+--- a/sound/soc/codecs/lpass-rx-macro.c
++++ b/sound/soc/codecs/lpass-rx-macro.c
+@@ -3910,8 +3910,6 @@ static int rx_macro_probe(struct platform_device *pdev)
+ 	pm_runtime_mark_last_busy(dev);
+ 	pm_runtime_set_active(dev);
+ 	pm_runtime_enable(dev);
+-	/* TEMP-HOLD: pin awake to test whether idle suspend kills the link */
+-	pm_runtime_get_sync(dev);
+ 
+ 	ret = rx_macro_register_mclk_output(rx);
+ 	if (ret)
+diff --git a/sound/soc/codecs/lpass-tx-macro.c b/sound/soc/codecs/lpass-tx-macro.c
+index 2adfe1534..0cbf50647 100644
+--- a/sound/soc/codecs/lpass-tx-macro.c
++++ b/sound/soc/codecs/lpass-tx-macro.c
+@@ -2363,8 +2363,6 @@ static int tx_macro_probe(struct platform_device *pdev)
+ 	pm_runtime_mark_last_busy(dev);
+ 	pm_runtime_set_active(dev);
+ 	pm_runtime_enable(dev);
+-	/* TEMP-HOLD: pin awake to test whether idle suspend kills the link */
+-	pm_runtime_get_sync(dev);
+ 
+ 	ret = tx_macro_register_mclk_output(tx);
+ 	if (ret)
+diff --git a/sound/soc/codecs/lpass-va-macro.c b/sound/soc/codecs/lpass-va-macro.c
+index a362725ea..41b89638b 100644
+--- a/sound/soc/codecs/lpass-va-macro.c
++++ b/sound/soc/codecs/lpass-va-macro.c
+@@ -1675,8 +1675,6 @@ static int va_macro_probe(struct platform_device *pdev)
+ 	pm_runtime_mark_last_busy(dev);
+ 	pm_runtime_set_active(dev);
+ 	pm_runtime_enable(dev);
+-	/* TEMP-HOLD: pin awake to test whether idle suspend kills the link */
+-	pm_runtime_get_sync(dev);
+ 
+ 	ret = va_macro_register_fsgen_output(va);
+ 	if (ret)

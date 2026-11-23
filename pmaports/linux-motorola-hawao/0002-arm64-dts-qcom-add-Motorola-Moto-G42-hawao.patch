@@ -18,7 +18,7 @@ new file mode 100644
 index 000000000..9aebd98de
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts
-@@ -0,0 +1,1216 @@
+@@ -0,0 +1,1224 @@
 +// SPDX-License-Identifier: (GPL-2.0+ OR BSD-3-Clause)
 +/*
 + * Motorola Moto G42 (hawao)
@@ -802,6 +802,8 @@ index 000000000..9aebd98de
 + * peripheral mode for USB networking / adb-style debugging.
 + */
 +&usb {
++	/* VBUS state for the glue; without it the controller never halts */
++	extcon = <&typec>;
 +	qcom,select-utmi-as-pipe-clk;
 +	status = "okay";
 +};
@@ -992,6 +994,12 @@ index 000000000..9aebd98de
 +
 +&remoteproc_adsp {
 +	firmware-name = "qcom/sm6225/motorola/hawao/adsp.mbn";
++	status = "okay";
++};
++
++/* Unused so far, but the RPM only shuts XO down once every master slept */
++&remoteproc_cdsp {
++	firmware-name = "qcom/sm6225/motorola/hawao/cdsp.mbn";
 +	status = "okay";
 +};
 +
