@@ -3,7 +3,7 @@ maintainer=""
 pkgname=device-motorola-hawao
 pkgdesc="Motorola Moto G42"
 pkgver=1
-pkgrel=11
+pkgrel=12
 url="https://postmarketos.org"
 license="MIT"
 arch="aarch64"
@@ -34,6 +34,7 @@ source="
 	dtbo.dts
 	dtbo.img
 	phoc.ini
+	90-motorola-hawao-modem.rules
 	ucm/hawao.conf
 	ucm/HiFi.conf
 "
@@ -45,6 +46,8 @@ build() {
 package() {
 	devicepkg_package $startdir $pkgname
 	install -Dm644 "$srcdir"/dtbo.img "$pkgdir"/boot/dtbo.img
+	install -Dm644 "$srcdir"/90-motorola-hawao-modem.rules \
+		"$pkgdir"/usr/lib/udev/rules.d/90-motorola-hawao-modem.rules
 
 	# ALSA UCM: the card's driver name is "sm4250", its long name the model
 	install -Dm644 "$srcdir"/hawao.conf \
@@ -82,6 +85,7 @@ sha512sums="
 20de0b0a78a3cebce2f16fe33283a4ad2526ba0b14dd52c7926f2f079e829f2ad3e8964dcb7acc77e93fdf4cbfa287486b06b7651c3830ca82c577931c5b3ee8  dtbo.dts
 d1e9159da4f6d6279a3ca7481eb7905f2df9354973855cc9d3bbccdfbdd511189e6f612dd5d194e798176961ed71ad47905eca60c768cac8721eef69ca14c153  dtbo.img
 1e88ff76baaa19fb197652af09943456c1acc0bb491059d7297e2a1bca105512118153da7c1a984365fe63ff99bbd3e385aaa9746effe09e64cff5e7b503bba5  phoc.ini
+aca3b316d040a51b946397fc5a95df654cfde71886d4b54c9a81b802d0ae1b9da927d3c0839693b4246c3855f483bd60bf0f2e21517e834ad2fbd3af4c175ebd  90-motorola-hawao-modem.rules
 5bd1236b7634fdd5b8c25be22ca615d6e1271345065f8a99afe14549a96623ede4e4254bf9c2f374f7cb5938b6e6956fd52548d535d48903518f34a69a9b31f6  hawao.conf
 83fd06d0fe009ce5d3271c13c8aa8eda7e5a1167be7af6b6a3eeb8b0559a3b7f219286b2a32a70ee9966da5b12b6fcf5d0e0d12054aad8cf8cc3dd93e7d611f4  HiFi.conf
 "

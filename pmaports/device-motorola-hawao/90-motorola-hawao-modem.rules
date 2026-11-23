@@ -1,0 +1,5 @@
+# ModemManager drives the modem over QMI (qrtr) and rmnet; it doesn't use
+# the AT ports (rpmsg_wwan_ctrl DATA1/DATA4). Probing them made the modem
+# firmware close and reopen each channel, which created a new port for
+# ModemManager to probe again: a port reattached about once per second.
+SUBSYSTEM=="wwan", KERNEL=="wwan[0-9]*at[0-9]*", ENV{ID_MM_PORT_IGNORE}="1"
