@@ -1,0 +1,159 @@
+# Building and installing on a fresh Moto G42
+
+This builds everything from this repository with pmbootstrap and installs it on
+a Moto G42 (hawao). It uses only the packages in `pmaports/`. None of the
+development setup is involved: no `tools/dev/kdev.sh`, no debug kernel options,
+no DIAG capture, no extra logging.
+
+> ⚠️ Installing **wipes Android's userdata** (everything stored on the phone).
+> postmarketOS goes on slot A. Slot B keeps LineageOS's boot partitions, because
+> LineageOS recovery's fastbootd is the only way to write userdata on this phone.
+> **Never boot LineageOS normally afterwards:** it would format userdata, and
+> with it postmarketOS.
+
+## 1. What you need
+
+**On the PC**
+- `pmbootstrap` 3.11 or newer, `fastboot`, `avbtool`, `git`, `python3`
+- a [pmaports](https://gitlab.postmarketos.org/postmarketOS/pmaports) checkout
+- this repository
+
+**On the phone**
+- an **unlocked bootloader**
+- **LineageOS on slot B.** pmbootstrap writes the rootfs through its recovery's
+  fastbootd: Motorola's bootloader refuses `fastboot flash userdata`.
+- a **backup of the phone's own partitions**, at least `persist`, `modemst1`,
+  `modemst2` and `fsg`. They hold the IMEI, calibration and the modem's
+  file system, they can't be downloaded anywhere else, and they belong to this
+  phone only. Keep the backup private and out of git.
+
+**A dump of the phone's firmware.** The firmware is proprietary and isn't in this
+repository. It comes from your phone:
+
+| Into `<dump-dir>/` | From |
+|---|---|
+| `firmware_mnt/` | `/vendor/firmware_mnt` (the modem partition) |
+| `dsp/` | `/vendor/dsp` |
+| `bt_firmware/` | `/vendor/bt_firmware` |
+| `firmware/` | `/vendor/firmware` |
+| `sensors/` | sensor configuration and this phone's sensor calibration |
+
+From a running, rooted Android:
+
+```sh
+adb root
+for d in firmware_mnt dsp bt_firmware firmware; do adb pull /vendor/$d <dump-dir>/$d; done
+```
+
+If there is no Android to pull from, fill `sensors/` from partition images with
+`tools/fw/extract-sensors.sh <vendor.img> <persist.img> <dump-dir>`. The header
+of `tools/fw/make-firmware-pkg.sh` lists the exact files.
+
+## 2. Put the packages into pmaports
+
+```sh
+cd hawao-mainline
+P=/path/to/pmaports
+
+tools/fw/make-firmware-pkg.sh <dump-dir> $P   # firmware-motorola-hawao from YOUR dump
+tools/setup-pmaports.sh $P                    # device + kernel packages, temp fixes
+```
+
+`setup-pmaports.sh` copies `device-motorola-hawao` and `linux-motorola-hawao`
+into `$P/device/testing/`. It also copies two patched upstream packages,
+`logbookd` and `gmobile`, into `$P/temp/` until their fixes land upstream.
+
+If pmbootstrap complains that it can't find the pmaports directory, add
+`--aports $P` to every `pmbootstrap` command below.
+
+## 3. Configure pmbootstrap
+
+```sh
+pmbootstrap init
+```
+
+| Question | Answer |
+|---|---|
+| Channel | edge |
+| Vendor / device | `motorola` / `hawao` |
+| Non-free firmware | yes (it is the package you just generated) |
+| User interface | `phosh` |
+| Username | your choice |
+
+Then set the two values this phone needs:
+
+```sh
+pmbootstrap config service_manager openrc   # systemd installs currently abort (docs/PORTING.md §5)
+pmbootstrap config boot_size 512
+```
+
+## 4. Build
+
+```sh
+pmbootstrap build linux-motorola-hawao
+pmbootstrap build firmware-motorola-hawao
+pmbootstrap build device-motorola-hawao
+```
+
+The kernel takes a while. pmbootstrap asks for your sudo password for its
+chroots. `pmbootstrap kconfig check linux-motorola-hawao` should report no
+problems, including the Waydroid options.
+
+## 5. Install and flash
+
+```sh
+tools/nura-install.sh
+```
+
+It runs the builds above again (fast, nothing changed) and
+`pmbootstrap install`, which builds the rootfs and asks for the phone user's
+password. Then it walks you through the flashing:
+
+1. Put the phone in fastboot: hold **Vol-Down + Power**.
+2. It flashes slot A's `boot` and `vendor_boot`, padded with an empty AVB
+   footer, then `vbmeta` and `dtbo`.
+3. It switches to slot B and reboots into LineageOS recovery's fastbootd. If
+   the recovery menu appears instead, choose **Advanced → Enter fastboot**.
+4. It writes the rootfs to userdata, switches back to slot A and reboots.
+
+Already have the images? `pmbootstrap export` puts them in
+`/tmp/postmarketOS-export/`, and `tools/flash-slot-a.sh --rootfs` flashes from
+there.
+
+## 6. First boot
+
+- The first boot resizes the rootfs to fill userdata, so give it a minute.
+- **SIM:** put it in slot 1. `msm-modem-uim-selection` opens the SIM session
+  at boot, and Phosh then asks for the PIN. Registration can take a few
+  minutes indoors.
+- **USB networking:** `ssh <user>@172.16.42.1` over the USB cable.
+- If slot A fails to boot several times, the phone can fall back to EDL or
+  LineageOS recovery. Hold **Vol-Down + Power** to get back to fastboot.
+
+## 7. Optional: Waydroid
+
+The kernel already has everything Waydroid needs. On the phone:
+
+```sh
+sudo apk add waydroid
+sudo rc-update add cgroups default
+sudo rc-update add waydroid-container default
+sudo rc-service cgroups start
+sudo rc-service waydroid-container start
+sudo waydroid init          # downloads the Android images; needs ~2.5 GB of space
+```
+
+Then open Waydroid from the Phosh app grid.
+
+## 8. What works
+
+See the status table in [PORTING.md §7](PORTING.md#7-hardware-status).
+Calls connect but have no audio yet.
+
+## 9. Back to Android
+
+```sh
+fastboot --set-active=b && fastboot reboot
+```
+
+This boots LineageOS, which formats userdata: postmarketOS is gone afterwards.

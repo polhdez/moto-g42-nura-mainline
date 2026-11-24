@@ -61,6 +61,7 @@ See the table in [docs/PORTING.md](docs/PORTING.md#7-hardware-status).
 - `pmaports/`: the `linux-motorola-hawao` and `device-motorola-hawao` packages
 - `kernel/`: the DTS and the patches against the fork
 - `tools/`: build and flash scripts, the debug initramfs, small helpers
+- `docs/INSTALL.md`: building everything and installing on a fresh phone, step by step
 - `docs/PORTING.md`: everything learned
 - `docs/WORKFLOW.md`: the dev loop (`tools/dev/kdev.sh`) and the roadmap for WiFi, BT, panel, GPU, charging, modem, audio
 
