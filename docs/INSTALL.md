@@ -107,8 +107,9 @@ tools/nura-install.sh
 ```
 
 It runs the builds above again (fast, nothing changed) and
-`pmbootstrap install`, which builds the rootfs and asks for the phone user's
-password. Then it walks you through the flashing:
+`pmbootstrap install --zap`, which builds the rootfs in a fresh chroot and asks
+for the phone user's password. Before flashing, it checks that the boot image
+points at the new root filesystem. Then it walks you through the flashing:
 
 1. Put the phone in fastboot: hold **Vol-Down + Power**.
 2. It flashes slot A's `boot` and `vendor_boot`, padded with an empty AVB
@@ -119,13 +120,19 @@ password. Then it walks you through the flashing:
 
 ### Encrypted rootfs (LUKS)
 
-To encrypt the root filesystem, add `--fde`. It is passed on to
-`pmbootstrap install`:
+To encrypt the root filesystem, add `--fde`:
 
 ```sh
 tools/nura-install.sh --fde
 ```
 
+- **Use the script, or copy its arguments.** A plain `pmbootstrap install --fde`
+  (3.11.1) picks `postmarketos-base-nofde` as the unlocker and the phone cannot
+  unlock its root. The script runs
+  `pmbootstrap install --zap --fde --add postmarketos-buffybox-unl0kr`.
+- **Switching between encrypted and unencrypted needs `--zap`**, which the script
+  always uses. pmbootstrap reuses the rootfs chroot, and a leftover
+  `/etc/crypttab` makes the next boot image wait for the old LUKS UUID.
 - **During install**, pmbootstrap also asks for a **disk password**, separate
   from the user password. It formats the root partition as LUKS2 with
   `aes-xts-plain64`, which the SM6225's ARMv8 crypto extensions make fast.

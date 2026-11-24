@@ -7,7 +7,7 @@ set -e
 
 pmbootstrap build linux-motorola-hawao
 pmbootstrap build device-motorola-hawao
-pmbootstrap install
+pmbootstrap install --zap	# a reused chroot can carry a stale crypttab
 pmbootstrap export
 
 echo
