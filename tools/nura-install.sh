@@ -3,6 +3,11 @@
 # Run in your own terminal (needs sudo and asks for the phone user's password).
 # WIPES userdata. Afterwards use tools/dev/kdev.sh for kernel iterations.
 #
+#   tools/nura-install.sh            unencrypted rootfs
+#   tools/nura-install.sh --fde      LUKS-encrypted rootfs (asks for the
+#                                    disk password; unl0kr unlocks at boot)
+# Any arguments are passed on to "pmbootstrap install".
+#
 # Needs a recovery with fastbootd on slot B (LineageOS recovery): Motorola's
 # bootloader refuses "fastboot flash userdata" ("flash permission denied"),
 # but fastbootd in recovery allows it. Same approach as motorola-dubai.
@@ -11,7 +16,7 @@ set -e
 pmbootstrap build linux-motorola-hawao
 pmbootstrap build firmware-motorola-hawao
 pmbootstrap build device-motorola-hawao
-pmbootstrap install
+pmbootstrap install "$@"
 
 wait_fastboot() { # $1 = no (bootloader) | yes (fastbootd)
 	until fastboot getvar is-userspace 2>&1 | grep -q "is-userspace: $1"; do

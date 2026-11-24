@@ -97,7 +97,8 @@ pmbootstrap build device-motorola-hawao
 
 The kernel takes a while. pmbootstrap asks for your sudo password for its
 chroots. `pmbootstrap kconfig check linux-motorola-hawao` should report no
-problems, including the Waydroid options.
+problems: the default options (including `DM_CRYPT` for encryption) and the
+Waydroid options.
 
 ## 5. Install and flash
 
@@ -115,6 +116,37 @@ password. Then it walks you through the flashing:
 3. It switches to slot B and reboots into LineageOS recovery's fastbootd. If
    the recovery menu appears instead, choose **Advanced → Enter fastboot**.
 4. It writes the rootfs to userdata, switches back to slot A and reboots.
+
+### Encrypted rootfs (LUKS)
+
+To encrypt the root filesystem, add `--fde`. It is passed on to
+`pmbootstrap install`:
+
+```sh
+tools/nura-install.sh --fde
+```
+
+- **During install**, pmbootstrap also asks for a **disk password**, separate
+  from the user password. It formats the root partition as LUKS2 with
+  `aes-xts-plain64`, which the SM6225's ARMv8 crypto extensions make fast.
+  `--cipher` and `--iter-time` are passed through too. A longer iteration time
+  makes guessing slower, but also makes every unlock slower.
+- **What is encrypted:** the root filesystem, meaning the system and your
+  home directory. The small boot partition, and `boot`/`vendor_boot` with the
+  kernel and initramfs, stay unencrypted, as on every postmarketOS FDE install.
+- **At boot**, the initramfs shows unl0kr's unlock screen with an on-screen
+  keyboard. The display, touch and keys are built into the kernel, so they work
+  there. Type the password and the boot continues as usual. SSH over USB is
+  only available after unlocking.
+- **Changing the password later:** find the LUKS partition with `lsblk -f`
+  (type `crypto_LUKS`), then run `sudo cryptsetup luksChangeKey /dev/<partition>`.
+- **Forget the password and the data is gone.** The only way back is a
+  reinstall.
+- Requires `linux-motorola-hawao` r25 or newer, which has `DM_CRYPT` built in.
+  Not tested on a phone yet; report the step if the unlock screen doesn't
+  appear.
+
+### Flashing existing images
 
 Already have the images? `pmbootstrap export` puts them in
 `/tmp/postmarketOS-export/`, and `tools/flash-slot-a.sh --rootfs` flashes from

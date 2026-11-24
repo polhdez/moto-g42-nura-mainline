@@ -2,7 +2,7 @@
 # Kernel for the Motorola Moto G42 (hawao), based on the sm6225-mainline fork
 pkgname=linux-motorola-hawao
 pkgver=7.2.1
-pkgrel=24
+pkgrel=25
 pkgdesc="Motorola Moto G42 mainline kernel (sm6225-mainline fork)"
 arch="aarch64"
 _carch="arm64"
@@ -129,5 +129,5 @@ e125b78564c46495bfdbafda84c7a5b70818dcbfcbea5abe6eee894337c7d187a396d92067b75b2d
 0e2e57b1ee4ddc77373343a5739ac54dd0e57bcba84e2b4e31b17390f5d2ae302dc3c2a1788c2d88a27e38d6eaae3a175034fff70267d4fbcb362665006d0c25  0026-soundwire-ASoC-lpass-macros-drop-the-fork-runtime-PM-holds.patch
 f32beb2a2d251ebabca0e65b9b54794f91eb3694af97efd525d403412d8d557cdc53045313f9baba9771cd77afdf573b01441feddcbc2a68ea46b540733e81e3  0027-arm64-dts-qcom-sm6225-add-MPM-RPM-master-stats-and-sleepstate.patch
 3a01d535e9bd608b91e0ac1664fd4ff3e9ddc53914117346b081fa26f677e6c6bd0bc83026cc47d4aebeb8191eb9234887d8f933fc8e4b257f6d7efe6a6e179d  0028-soc-qcom-add-a-Motorola-unit-info-driver-for-the-modem.patch
-d27663d8d537544493457d217c234df7c18952f916d45e6ba9e27cf4ecf6ca5be8f77f87384361ae79a6539343a7437f446797f61d1fd3be066f7b091645c8ad  config-motorola-hawao.aarch64
+074c7f006a6db2c450e95375bb5c06678e68f25b6e4501355fef02cbd46b1dce73ea60c196114dc4629282f0f5b8ce5860a36b9b4b408e4a592c1b5e6f71a35c  config-motorola-hawao.aarch64
 "
