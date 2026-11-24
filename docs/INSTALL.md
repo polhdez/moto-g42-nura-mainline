@@ -150,8 +150,8 @@ tools/nura-install.sh --fde
 - **Forget the password and the data is gone.** The only way back is a
   reinstall.
 - Requires `linux-motorola-hawao` r25 or newer, which has `DM_CRYPT` built in.
-  Not tested on a phone yet; report the step if the unlock screen doesn't
-  appear.
+  Tested on a phone with r25: it boots after entering the disk password.
+  The unencrypted install was tested with the same release.
 
 ### Flashing existing images
 
