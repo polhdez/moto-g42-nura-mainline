@@ -3,14 +3,14 @@ maintainer=""
 pkgname=device-motorola-hawao
 pkgdesc="Motorola Moto G42"
 pkgver=1
-pkgrel=17
+pkgrel=18
 url="https://postmarketos.org"
 license="MIT"
 arch="aarch64"
 options="!check !archcheck"
 depends="
 	alsa-ucm-conf
-	linux-motorola-hawao>=7.2.1-r29
+	linux-motorola-hawao>=7.2.1-r30
 	android-tools-mkbootimg
 	hexagonrpcd
 	hexagonrpcd-udev
@@ -47,6 +47,7 @@ source="
 	60-motorola-hawao.conf
 	hawao-modem-rfs.initd
 	q6voiced.conf
+	networkmanager.confd
 "
 
 build() {
@@ -106,6 +107,8 @@ openrc() {
 	depends="rmtfs-openrc hexagonrpcd-openrc msm-modem-uim-selection-openrc q6voiced-openrc"
 	install -Dm755 "$srcdir"/hawao-modem-rfs.initd \
 		"$subpkgdir"/etc/init.d/hawao-modem-rfs
+	install -Dm644 "$srcdir"/networkmanager.confd \
+		"$subpkgdir"/etc/conf.d/networkmanager
 }
 
 nonfree_firmware() {
@@ -128,4 +131,5 @@ cdaa4305ca0363c6a0de2bace29b8277f7b87cc2c5728391e81f67c0fe2ecc779a6b57f18dccca15
 10fb2fe5406c66993dff49c24762104bd22f90990bf95e63cfd5e99e7b746b6915dd0765f578d344c97068f6aa35fba029c1bffb08ef999bcf0fa5fa04decbb5  60-motorola-hawao.conf
 9cf4ad0fede69357eab1f8ac63e738e21335e31f39e129ad69ef949f0ddb6c4a0bba8b13961f31983b49cabf3012f93a0cad0f10510cc66f3b33fe774ee43af7  hawao-modem-rfs.initd
 7f599f086dba97ac39ce98798969bc8e9c26dd3b062bb8f95852182df52814b70d49b701e27b43abeb3639b16ba053e416c14cf75e0bf4a9f2fe7c01fb0ac41c  q6voiced.conf
+29ee2a8c9fa9e60d8346f8221000b65a1f04bb316331e386bb5dda18a13ba0c032a183563a674b898ad07903172f7d321bbf3891be0d8ddb8a9c6b9d87881683  networkmanager.confd
 "
