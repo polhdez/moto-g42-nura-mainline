@@ -147,9 +147,43 @@ the phone boot-loops (and after a few loops lands in Qualcomm EDL, see §6).
   - drops the driver's capacity-less "battery" supply, which made UPower
     show half the real level.
 
-  The current limit is 1.0 A, the value that is safe in every zone of
-  stock's software JEITA table. Full speed (1.25 A from 20 to 45 °C) needs
-  the battery temperature, i.e. the SM5602 thermistor table.
+  The limits are 1.0 A and 4.45 V. Stock uses up to 4 A, with its thermal
+  daemon lowering that by the phone's temperature; there is none here yet.
+* **Charging is Motorola's policy (patches 0002, 0005, 0006, 0014, 0037).** The
+  charger driver contains the policy functions of `mmi_charger.c` and
+  `mmi_discrete_charger_core.c` (temperature zones, steps, full and
+  recharge) and the chip settings of `sgm4154x_hw_init()`. The values are
+  in the DT with stock's property names:
+  - below 0 °C up to 4.2 V, to 10 °C 4.25 V and then 1 A up to 4.45 V, to
+    45 °C 4.45 V, to 60 °C 4.2 V; none at or below -20 °C and from 60 °C;
+  - full at 100 % and 243 mA (the chip itself stops at 120 mA), again at
+    98 % or below 4.25 V;
+  - input: SDP 500 mA, CDP 1.5 A, DCP 2 A (stock `mmi,dcp-power-max`, 10 W),
+    others 500 mA, Type-C 1.5/3 A;
+  - the adapter is detected before USB starts, and once more at boot. USB
+    pulling up D+ made a PC look like a CDP and a DCP unknown, every time.
+    The charger is the extcon of the USB controller for this: it starts USB
+    after the detection, but not with a DCP, and stops it when unplugged;
+  - checked every 5 s, every 100 s when full or without a charger. No sleep
+    with a charger connected; connecting one wakes the phone.
+
+  Added to that, since the SGM41542 does not sense the battery temperature
+  and only the SM5602's readings decide:
+  - a gauge that fails three times in a row, is missing, lost its setup, does
+    not see a battery or gives an invalid reading stops charging (stock keeps
+    the last values). An open sensor reads as -20 °C, a shorted one as 80 °C;
+  - charging is off after shutdown, when the driver is unbound, and until the
+    first reading at boot; turning it off is verified;
+  - userspace can only lower the limits or turn charging off;
+  - a port once detected as a USB host stays at 500 mA until disconnected.
+
+  Not ported: QC 9 V, thermal mitigation, releasing D+/D- in the USB PHY
+  during the adapter detection (it works without).
+
+  The charge enable pin (gpio36, stock "sgm,chg-en-gpio") is the second way
+  to turn charging off, for when the bus fails. A gauge that lost its setup
+  (flat battery) gets Motorola's ATL battery model again at probe; the stock
+  driver picks that one too, the phone's battery id matches neither.
 * **GLINK deadlock (patch 0004).** The fork's `qcom_glink_destroy_ept()`
   unregisters the channel's rpmsg device. Mainline doesn't do that.
   `rpmsg_wwan_ctrl` destroys its endpoint when the AT port is closed, while
@@ -363,17 +397,59 @@ output.
 | GPU (Adreno 610) | ✅ | same DRM device as the display |
 | WiFi (WCN3988) | ✅ | 2.4 + 5 GHz; MAC is random until bootmac runs (§3) |
 | Bluetooth (WCN3950) | ✅ | hci_qca on uart3 (cmbtfw13/cmnv13), host-side IBS sleep off (patch 0020, `qcom,no-host-sleep`); scan works, pairing/audio untested |
-| Modem | 🟡 | registers on LTE with the SIM in slot 1 once the unit info is in SMEM (patch 0028, §3); SIM session via `msm-modem-uim-selection`; GLINK reopen fix (patch 0018); AT ports ignored by MM (udev rule). Calls connect but have no audio: there is no q6voice driver or `q6voiced` yet. Mobile data, SMS and VoLTE untested; VoWiFi would need the modem's IWLAN path, which nothing on Linux drives. Restarting the modem resets the phone (IPA) |
-| Battery level | ✅ | SM5602 fuel gauge (patch 0005), read-only: Android/ABL configure it |
-| Charging | ✅ | SGM41542 via `bq256xx` (patches 0006, 0013, 0016, 0017): input limit by adapter type (SGM7220 via tusb320), stock battery-temperature zones |
+| Modem | 🟡 | registers on LTE with the SIM in slot 1 once the unit info is in SMEM (patch 0028, §3); SIM session via `msm-modem-uim-selection`; GLINK reopen fix (patch 0018); AT ports ignored by MM (udev rule). Calls connect; their audio needs `q6voiced` and UCM routes on top of the voice driver (patch 0029, §8). Mobile data, SMS and VoLTE untested; VoWiFi would need the modem's IWLAN path, which nothing on Linux drives. Restarting the modem resets the phone (IPA) |
+| Battery level | ✅ | SM5602 fuel gauge (patch 0005): Android configured it, the driver loads the battery model only if the gauge lost it |
+| Charging | ✅ | SGM41542 via `bq256xx` (patch 0006) with Motorola's policy: temperature zones, full and recharge, input limit by adapter type (SGM7220 via tusb320, patch 0014), detected before USB starts (patch 0037); only under supervision (§3). At most 1 A, 5 V only. Open tests: §8 |
+| Watchdog | ✅ | the stock kernel's driver (patch 0036); a deliberate CPU hang reset the phone; kept in deep sleep |
 | Audio: speaker + earpiece | ✅ | AW88261 amps on primary MI2S (patches 0010, 0011, §3); UCM in device-motorola-hawao: Speaker = both amps (stereo), Earpiece = top amp only |
 | Audio: headphone jack | ✅ | WCD9370 on SoundWire behind the RX macro, jack detection works, PulseAudio switches automatically |
 | Audio: mics | 🟡 | bottom + top mic work (patch 0019, stock TX port map), in the UCM; the headset mic is detected but records silence |
 | Vibrator | ✅ | `gpio-vibrator` on gpio25 (stock 2.6 V motor supply); feedbackd uses it |
 | Flashlight | ✅ | OCP81373 (LM3644 layout) on bit-banged CCI1 (i2c-gpio, gpio29/30), new torch driver (patch 0021), `white:torch` up to ~200 mA; Phosh toggle works |
-| Suspend (deep) | ⚠️ | suspend/resume works, RTC + power key wake via the MPM (patches 0022–0027); USB, BT and audio survive. The SoC never reaches XO shutdown/VDD min yet (`qcom_stats` vlow/vmin = 0). The ADSP sleeps once hexagonrpcd serves the sensor config (§3, Sensors), but APSS never votes XO off even in suspend (`XO shutdown count` 0); MPSS state unknown |
+| Suspend (deep) | ⚠️ | suspend/resume works, RTC + power key wake via the MPM (patches 0022–0027); USB, BT and audio survive. The SoC never reaches XO shutdown/VDD min yet (`qcom_stats` vlow/vmin = 0). The ADSP sleeps once hexagonrpcd serves the sensor config (§3, Sensors), but APSS never votes XO off even in suspend (`XO shutdown count` 0); MPSS state unknown. Sleep used to crash the ADSP (sensors, sound card): fixed by patch 0034. Connecting the cable during sleep could hang the USB glue: patch 0035 |
 | USB host / OTG | ❌ | peripheral mode forced |
 | NFC | ❌ | Samsung sec-nfc (N5) on I²C |
 | Waydroid | ✅ | kernel r24: binder, PSI, NAT, Android policy routing (`pmb:kconfigcheck-waydroid`); Android boots, renders on the GPU (Mesa) and has internet; `waydroid` installed by hand ([INSTALL.md §7](INSTALL.md#7-optional-waydroid)) |
 | Sensors | ✅ | ADSP SSC via hexagonrpcd + libssc (§3): accelerometer (auto-rotate), proximity, light, compass in iio-sensor-proxy; gyro untested |
 | Cameras, fingerprint (Egistec) | ❌ | |
+
+## 8. Still to test
+
+What was only simulated, only built, or not seen on the phone yet. Last
+tested kernel: 7.2.1 #80 (the package's r29 sources).
+
+Charging, tested on the phone: 94 → 100 % at 500 mA (kernel #76), full at
+100 % and 243 mA, adapter detection (5 PC and 6 wall charger plug-ins right),
+booting on a wall charger (DCP) and on a PC (SDP), unplug and bad contacts.
+Not yet:
+
+* charging at up to 1 A on a wall charger, from 85 % or less; overnight;
+* starting again at 98 % while connected (simulated only);
+* sleep with the new USB start: unplugged, plugged into a PC or a charger
+  while asleep (deep sleep was tested with #76, before patch 0037);
+* sound and sensors with #80;
+* switched off with a charger connected: who charges, and up to where;
+* Type-C sources with 1.5 A and 3 A, CDP ports, hubs and other PCs;
+  many more plug-ins, then drop the "stays at 500 mA" rule (§3);
+* the temperature limits: simulated only, never to be tried by heating or
+  cooling the battery;
+* a gauge that lost its setup (flat battery): simulated only.
+
+Calls and modem (needs the SIM in):
+
+* call audio: install `q6voiced`, add the UCM routes ("PRI_MI2S_RX Voice
+  Mixer VoiceMMode1", "VoiceMMode1 Capture Mixer TX_CODEC_DMA_TX_3" and the
+  RX_CODEC_DMA_RX_0 ones for headphones), then both directions on earpiece,
+  speaker and headphones, mute, volume, and a call over sleep. The DSP
+  accepts the setup without a SIM; no call was made with it;
+* incoming calls, SMS, mobile data, VoLTE (81voltd); restarting the modem
+  resets the phone (IPA).
+
+Packages: r29 of linux-motorola-hawao and r16 of device-motorola-hawao have
+not been built with pmbootstrap and installed as packages; the crash settings
+(sysctl, `panic=5`) are untested until then.
+
+Other: headset mic (records silence), SD card, Bluetooth pairing and audio,
+gyro, SoC power collapse in suspend. Not started: cameras, fingerprint, NFC,
+USB host. Charging, not ported: thermal mitigation, currents above 1 A,
+9 V fast charging.
