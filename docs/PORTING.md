@@ -408,7 +408,7 @@ output.
 | SD card | 🟡 | controller + CD gpio probe, untested with a card |
 | GPU (Adreno 610) | ✅ | same DRM device as the display |
 | WiFi (WCN3988) | ✅ | 2.4 + 5 GHz; MAC is random until bootmac runs (§3) |
-| Bluetooth (WCN3950) | ✅ | hci_qca on uart3 (cmbtfw13/cmnv13), host-side IBS sleep off (patch 0020, `qcom,no-host-sleep`); scan works, pairing/audio untested |
+| Bluetooth (WCN3950) | ✅ | hci_qca on uart3 (cmbtfw13/cmnv13), host-side IBS sleep off (patch 0020, `qcom,no-host-sleep`), UART interrupt kept handled while suspending (patch 0038); scan works, pairing/audio untested |
 | Modem | 🟡 | registers on LTE with the SIM in slot 1 once the unit info is in SMEM (patch 0028, §3); SIM session via `msm-modem-uim-selection`, SIM-lock data via `hawao-modem-rfs` (§3); GLINK reopen fix (patch 0018); AT ports ignored by MM (udev rule). Outgoing call on 3G: the other side is heard in the earpiece (patch 0029, `q6voiced`); microphone and the other outputs untested (§8). Mobile data, SMS and VoLTE untested; VoWiFi would need the modem's IWLAN path, which nothing on Linux drives. Restarting the modem resets the phone (IPA) |
 | Battery level | ✅ | SM5602 fuel gauge (patch 0005): Android configured it, the driver loads the battery model only if the gauge lost it |
 | Charging | ✅ | SGM41542 via `bq256xx` (patch 0006) with Motorola's policy: temperature zones, full and recharge, input limit by adapter type (SGM7220 via tusb320, patch 0014), detected before USB starts (patch 0037); only under supervision (§3). At most 1 A, 5 V only. Open tests: §8 |
@@ -418,7 +418,7 @@ output.
 | Audio: mics | 🟡 | bottom + top mic work (patch 0019, stock TX port map), in the UCM; the headset mic is detected but records silence |
 | Vibrator | ✅ | `gpio-vibrator` on gpio25 (stock 2.6 V motor supply); feedbackd uses it |
 | Flashlight | ✅ | OCP81373 (LM3644 layout) on bit-banged CCI1 (i2c-gpio, gpio29/30), new torch driver (patch 0021), `white:torch` up to ~200 mA; Phosh toggle works |
-| Suspend (deep) | ⚠️ | suspend/resume works, RTC + power key wake via the MPM (patches 0022–0027); USB, BT and audio survive. The SoC never reaches XO shutdown/VDD min yet (`qcom_stats` vlow/vmin = 0). The ADSP sleeps once hexagonrpcd serves the sensor config (§3, Sensors), but APSS never votes XO off even in suspend (`XO shutdown count` 0); MPSS state unknown. Sleep used to crash the ADSP (sensors, sound card): fixed by patch 0034. Connecting the cable during sleep could hang the USB glue: patch 0035 |
+| Suspend (deep) | ⚠️ | suspend/resume works, RTC + power key wake via the MPM (patches 0022–0027); USB and audio survive, Bluetooth and the modem: see §8. The SoC never reaches XO shutdown/VDD min yet (`qcom_stats` vlow/vmin = 0). The ADSP sleeps once hexagonrpcd serves the sensor config (§3, Sensors), but APSS never votes XO off even in suspend (`XO shutdown count` 0); MPSS state unknown. Sleep used to crash the ADSP (sensors, sound card): fixed by patch 0034. Connecting the cable during sleep could hang the USB glue: patch 0035 |
 | USB host / OTG | ❌ | peripheral mode forced |
 | NFC | ❌ | Samsung sec-nfc (N5) on I²C |
 | Waydroid | ✅ | kernel r24: binder, PSI, NAT, Android policy routing (`pmb:kconfigcheck-waydroid`); Android boots, renders on the GPU (Mesa) and has internet; `waydroid` installed by hand ([INSTALL.md §7](INSTALL.md#7-optional-waydroid)) |
@@ -428,18 +428,24 @@ output.
 ## 8. Still to test
 
 What was only simulated, only built, or not seen on the phone yet. Last
-tested kernel: 7.2.1 #80 (the package's r29 sources).
+tested kernel: 7.2.1 #82 (the package's r30 sources plus test-only prints;
+the charging tests below ran on #80 and earlier).
 
 Charging, tested on the phone: 94 → 100 % at 500 mA (kernel #76), full at
 100 % and 243 mA, adapter detection (5 PC and 6 wall charger plug-ins right),
-booting on a wall charger (DCP) and on a PC (SDP), unplug and bad contacts.
-Not yet:
+booting on a wall charger (DCP) and on a PC (SDP), unplug and bad contacts;
+on a wall charger from 95 %: DCP after 0.16 s, 0.70 A falling to 0.40 A in
+6.5 min at the voltage limit (4.457 V at most), 24 °C, stopped at unplug.
+The recorder used before this last run read the chip's fault register, which
+clears on read and may have hidden a fault from the driver. Not yet:
 
 * charging at up to 1 A on a wall charger, from 85 % or less; overnight;
 * starting again at 98 % while connected (simulated only);
-* sleep with the new USB start: unplugged, plugged into a PC or a charger
-  while asleep (deep sleep was tested with #76, before patch 0037);
-* sound and sensors with #80;
+* longer sleeps with the new USB start. Done with #80: woken from deep sleep
+  by a wall charger after 14 s (DCP, 2 A) and by a PC after 61 s (SDP,
+  500 mA, USB after the detection); afterwards the sound card, the
+  accelerometer, WiFi and the modem answered;
+* sound playback with #80 (only call audio was heard);
 * switched off with a charger connected: who charges, and up to where;
 * Type-C sources with 1.5 A and 3 A, CDP ports, hubs and other PCs;
   many more plug-ins, then drop the "stays at 500 mA" rule (§3);
@@ -461,10 +467,40 @@ Calls and modem (needs the SIM in):
 * SMS, mobile data, VoLTE (81voltd); restarting the modem resets the phone
   (IPA).
 
-Packages: r29 of linux-motorola-hawao and r17 of device-motorola-hawao have
+Packages: r30 of linux-motorola-hawao and r18 of device-motorola-hawao have
 not been built with pmbootstrap and installed as packages. Untested until
 then: the crash settings (sysctl, `panic=5`), q6voiced started by OpenRC
 (it ran by hand) and the new UCM routes in PulseAudio (parsed by alsaucm).
+
+Sleep, with the SIM registered (weak signal, RSRP about -120 dBm) and WiFi
+connected, through elogind, RTC wake (#81 and #82):
+
+* 15 of 15 sleeps succeeded, Bluetooth up after each. Bluetooth broke once on
+  #80 ("irq 127: nobody cared" in its UART while the port was being
+  suspended; then -110 on every sleep); patch 0038 makes the handler as the
+  vendor's. The bug depends on timing, so this doesn't prove that it is gone;
+* ModemManager must run with `--test-quick-suspend-resume`. Without it the
+  modem was gone from ModemManager after the first sleep, until a restart.
+  pmOS sets it in /etc/conf.d/modemmanager, but NetworkManager started
+  ModemManager over D-Bus, without options, before its OpenRC service ran
+  (it waits for msm-modem-uim-selection). /etc/conf.d/networkmanager
+  (`rc_after`) fixes the order: checked on one boot;
+* self-wakes, with the kernel printing the interrupt and the QMI header:
+  one sleep ended at once on the ADSP's sensor service (400, message 0x0022,
+  every 80 ms). libssc asks for all sensors with delivery "wakeup"
+  (`SSC_SUSPEND_MODE_WAKEUP`, hardcoded in ssc_client_send()), so a sensor
+  that is in use wakes the phone; normally none is with the screen off. One
+  ended after 27 s on a request of the modem to rmtfs (14, message 3,
+  probably RW_IOVEC, its storage), one earlier (12 s, #81) on the modem's
+  GLINK interrupt, message not recorded;
+* open: the modem lost LTE in two of the sleeps and stayed in "searching",
+  once for about 3 minutes, once for at least 13: only a forbidden 3G network
+  of another operator is found ("registration-denied"). It also happened
+  right after boot and PIN, before any sleep, and toggling something on the
+  phone brought LTE back, so it may be the weak signal. Next: leave the
+  phone awake in the same place and see if it drops LTE as well;
+* not done: a libssc that doesn't let the accelerometer wake the phone (as
+  stock: delivery without wakeup, except proximity).
 
 Other: headset mic (records silence), SD card, Bluetooth pairing and audio,
 gyro, SoC power collapse in suspend. Not started: cameras, fingerprint, NFC,
