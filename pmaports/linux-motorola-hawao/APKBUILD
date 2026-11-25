@@ -2,7 +2,7 @@
 # Kernel for the Motorola Moto G42 (hawao), based on the sm6225-mainline fork
 pkgname=linux-motorola-hawao
 pkgver=7.2.1
-pkgrel=30
+pkgrel=31
 pkgdesc="Motorola Moto G42 mainline kernel (sm6225-mainline fork)"
 arch="aarch64"
 _carch="arm64"
@@ -64,6 +64,8 @@ source="
 	0036-soc-qcom-add-the-stock-watchdog-driver.patch
 	0037-usb-dwc3-qcom-legacy-no-default-VBUS-in-peripheral-mode.patch
 	0038-serial-qcom-geni-handle-interrupts-until-the-port-is-shut-down.patch
+	0039-ASoC-qdsp6-q6voice-add-mute-controls.patch
+	0040-soc-qcom-pd-mapper-the-SM6225-modem-serves-tms-pdr_enabled.patch
 	$_config
 	"
 builddir="$srcdir/$_repository-$_commit"
@@ -133,5 +135,7 @@ c8c36b6653d4dfb0bdee89bba6ed135a0c23383202128b7a37a061af0d98fc4764ea1473f292a2c3
 680f52a6ac7dfbd1aa27f9a53d946934950d995e514ac5be5383b3a1ef600ad5e6a2f227a3624a63e23fe6c0d1a2675b7e0c88bdfd315351afa1e85a21b8f7ca  0036-soc-qcom-add-the-stock-watchdog-driver.patch
 56eb1335389959057323269ad41a6265df77589e46665b8115423970f67795f401c918368e131b6ab8b6514b6879771116c59ba85e14baa0de51b98f320db6ba  0037-usb-dwc3-qcom-legacy-no-default-VBUS-in-peripheral-mode.patch
 768fd47ad09708c1f42270093ec791d7ec62c131ee2ec01c90f2c5fa9762a7d72e0fdb7e41b4b671d36db57ff5c0286570492bb83fcc418a6a6bdf31e69cb8a8  0038-serial-qcom-geni-handle-interrupts-until-the-port-is-shut-down.patch
+c91751f00f8929ead1748d609f0c426e37b5170bfa1826422f290e46c6673c524ab2215e20ff4a6f83b5590f5be1613438408cfc68556a8c67c4b36c3c87b894  0039-ASoC-qdsp6-q6voice-add-mute-controls.patch
+6c8b30d5a2976512256a49cfe23c8bf9e80c299dac0164a792d38bb94fd7d82800fcfa6fb4855fc6690adb57bd2051c5f943af80b396d5aa074f8d61447c13a8  0040-soc-qcom-pd-mapper-the-SM6225-modem-serves-tms-pdr_enabled.patch
 2939a95fb44f8a214bc5954c582013a6d4f2c6ffa64e45ae7934283a8ccc4a50a9150e362111795d811cd4bd13a2e42dce42758e089939ba7ea4764348d18148  config-motorola-hawao.aarch64
 "

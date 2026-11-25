@@ -1,0 +1,44 @@
+From: postmarketOS hawao port
+Subject: [PATCH] soc: qcom: pd-mapper: the SM6225 modem serves tms/pdr_enabled
+
+The modem asks for tms/pdr_enabled at boot, and the firmware's modemr.jsn
+declares it on the modem's root domain. Serve it, as downstream's pd-mapper
+does from that file. No visible effect is known; the modem, call and sleep
+tests were all made with it.
+---
+diff --git a/drivers/soc/qcom/qcom_pd_mapper.c b/drivers/soc/qcom/qcom_pd_mapper.c
+index d0790ce..dc36ed8 100644
+--- a/drivers/soc/qcom/qcom_pd_mapper.c
++++ b/drivers/soc/qcom/qcom_pd_mapper.c
+@@ -512,6 +512,20 @@ static const struct qcom_pdm_domain_data *sm6115_domains[] = {
+ 	NULL,
+ };
+ 
++/*
++ * As sm6115, but the modem root PD also serves tms/pdr_enabled, as the
++ * SM6225 firmware's modemr.jsn declares: the modem asks for it at boot.
++ */
++static const struct qcom_pdm_domain_data *sm6225_domains[] = {
++	&adsp_audio_pd,
++	&adsp_root_pd,
++	&adsp_sensor_pd,
++	&cdsp_root_pd,
++	&mpss_root_pd_gps_pdr,
++	&mpss_wlan_pd,
++	NULL,
++};
++
+ static const struct qcom_pdm_domain_data *sm6350_domains[] = {
+ 	&adsp_audio_pd,
+ 	&adsp_root_pd,
+@@ -615,8 +629,8 @@ static const struct of_device_id qcom_pdm_domains[] __maybe_unused = {
+ 	{ .compatible = "qcom,sm4250", .data = sm6115_domains, },
+ 	{ .compatible = "qcom,sm6115", .data = sm6115_domains, },
+ 	/* Motorola ABL only boots DTBs whose root is "qcom,khaje" (SM6225) */
+-	{ .compatible = "qcom,khaje", .data = sm6115_domains, },
+-	{ .compatible = "qcom,sm6225", .data = sm6115_domains, },
++	{ .compatible = "qcom,khaje", .data = sm6225_domains, },
++	{ .compatible = "qcom,sm6225", .data = sm6225_domains, },
+ 	{ .compatible = "qcom,sm6350", .data = sm6350_domains, },
+ 	{ .compatible = "qcom,sm7150", .data = sm7150_domains, },
+ 	{ .compatible = "qcom,sm7225", .data = sm6350_domains, },

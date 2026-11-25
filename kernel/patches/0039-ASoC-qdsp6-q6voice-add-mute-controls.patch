@@ -1,0 +1,499 @@
+From: postmarketOS hawao port
+Subject: [PATCH] ASoC: qdsp6: q6voice: add mute controls
+
+The audio of a call doesn't pass through the sound server, so muting the
+microphone there doesn't mute the call. Add the two mutes the downstream
+driver has, with the same commands:
+
+- "VoiceMMode1 TX Mute" (downstream "Voice Tx Mute", used by its HAL for the
+  mute button) mutes the stream. This needs a session with the core voice
+  stream service (CVS); a passive one is enough, the modem owns the stream.
+- "VoiceMMode1 RX Mute" (downstream "Voice Rx Device Mute") mutes the
+  device's receive side, for example while the output changes.
+
+Both can be set before a call. They are sent before the voice path starts,
+and a path that should be muted but can't be doesn't start.
+---
+diff --git a/arch/arm64/boot/dts/qcom/sm6225.dtsi b/arch/arm64/boot/dts/qcom/sm6225.dtsi
+index d40122a..2936372 100644
+--- a/arch/arm64/boot/dts/qcom/sm6225.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm6225.dtsi
+@@ -3025,6 +3025,13 @@
+ 						};
+ 					};
+ 
++					q6cvs: service@a {
++						compatible = "qcom,q6cvs";
++						reg = <APR_SVC_ADSP_CVS>;
++						qcom,protection-domain = "avs/audio",
++									 "msm/adsp/audio_pd";
++					};
++
+ 					q6cvp: service@b {
+ 						compatible = "qcom,q6cvp";
+ 						reg = <APR_SVC_ADSP_CVP>;
+diff --git a/sound/soc/qcom/qdsp6/Makefile b/sound/soc/qcom/qdsp6/Makefile
+index 0b4503d..7d8c692 100644
+--- a/sound/soc/qcom/qdsp6/Makefile
++++ b/sound/soc/qcom/qdsp6/Makefile
+@@ -1,7 +1,7 @@
+ # SPDX-License-Identifier: GPL-2.0-only
+ snd-q6dsp-common-y := q6dsp-common.o q6dsp-lpass-ports.o q6dsp-lpass-clocks.o
+ snd-q6apm-y := q6apm.o audioreach.o topology.o
+-snd-q6voice-y := q6voice-dai.o q6voice.o q6voice-common.o q6mvm.o q6cvp.o
++snd-q6voice-y := q6voice-dai.o q6voice.o q6voice-common.o q6mvm.o q6cvs.o q6cvp.o
+ 
+ obj-$(CONFIG_SND_SOC_QDSP6_COMMON) += snd-q6dsp-common.o
+ obj-$(CONFIG_SND_SOC_QDSP6_CORE) += q6core.o
+diff --git a/sound/soc/qcom/qdsp6/q6cvs.c b/sound/soc/qcom/qdsp6/q6cvs.c
+new file mode 100644
+index 0000000..40f9c7e
+--- /dev/null
++++ b/sound/soc/qcom/qdsp6/q6cvs.c
+@@ -0,0 +1,58 @@
++// SPDX-License-Identifier: GPL-2.0
++// Copyright (c) 2012-2017, The Linux Foundation. All rights reserved.
++// Copyright (c) 2020, Stephan Gerhold
++/*
++ * Core voice stream (CVS): the modem owns the stream, a passive session is
++ * enough to control it.
++ */
++
++#include <linux/err.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/soc/qcom/apr.h>
++#include <linux/string.h>
++#include "q6cvs.h"
++#include "q6voice-common.h"
++
++#define VSS_ISTREAM_CMD_CREATE_PASSIVE_CONTROL_SESSION	0x00011140
++
++struct vss_istream_cmd_create_passive_control_session {
++	struct apr_hdr hdr;
++	char name[20];
++} __packed;
++
++struct q6voice_session *q6cvs_session_create(enum q6voice_path_type path)
++{
++	struct vss_istream_cmd_create_passive_control_session cmd = {};
++	const char *name = q6voice_session_name(path);
++
++	if (!name)
++		return ERR_PTR(-EINVAL);
++
++	cmd.hdr.pkt_size = sizeof(cmd);
++	cmd.hdr.opcode = VSS_ISTREAM_CMD_CREATE_PASSIVE_CONTROL_SESSION;
++	strscpy(cmd.name, name, sizeof(cmd.name));
++
++	return q6voice_session_create(Q6VOICE_SERVICE_CVS, path, &cmd.hdr);
++}
++
++static int q6cvs_probe(struct apr_device *adev)
++{
++	return q6voice_common_probe(adev, Q6VOICE_SERVICE_CVS);
++}
++
++static const struct of_device_id q6cvs_device_id[] = {
++	{ .compatible = "qcom,q6cvs" },
++	{}
++};
++MODULE_DEVICE_TABLE(of, q6cvs_device_id);
++
++struct apr_driver q6cvs_driver = {
++	.probe = q6cvs_probe,
++	.remove = q6voice_common_remove,
++	.callback = q6voice_common_callback,
++	.driver = {
++		.name = "qcom-q6cvs",
++		.of_match_table = q6cvs_device_id,
++	},
++};
+diff --git a/sound/soc/qcom/qdsp6/q6cvs.h b/sound/soc/qcom/qdsp6/q6cvs.h
+new file mode 100644
+index 0000000..d23acca
+--- /dev/null
++++ b/sound/soc/qcom/qdsp6/q6cvs.h
+@@ -0,0 +1,14 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#ifndef _Q6_CVS_H
++#define _Q6_CVS_H
++
++#include "q6voice.h"
++
++struct apr_driver;
++struct q6voice_session;
++
++extern struct apr_driver q6cvs_driver;
++
++struct q6voice_session *q6cvs_session_create(enum q6voice_path_type path);
++
++#endif /* _Q6_CVS_H */
+diff --git a/sound/soc/qcom/qdsp6/q6mvm.c b/sound/soc/qcom/qdsp6/q6mvm.c
+index ffc5e08..012be3e 100644
+--- a/sound/soc/qcom/qdsp6/q6mvm.c
++++ b/sound/soc/qcom/qdsp6/q6mvm.c
+@@ -33,23 +33,11 @@ struct vss_imvm_cmd_attach_vocproc {
+ 	u16 handle;
+ } __packed;
+ 
+-static const char *q6mvm_session_name(enum q6voice_path_type path)
+-{
+-	switch (path) {
+-	case Q6VOICE_PATH_VOICE:
+-		return "default modem voice";
+-	case Q6VOICE_PATH_VOICEMMODE1:
+-		return "11C05000";
+-	default:
+-		return NULL;
+-	}
+-}
+-
+ struct q6voice_session *q6mvm_session_create(enum q6voice_path_type path)
+ {
+ 	struct vss_imvm_cmd_create_control_session cmd = {};
+ 	struct vss_imvm_cmd_set_policy_dual_control policy = {};
+-	const char *name = q6mvm_session_name(path);
++	const char *name = q6voice_session_name(path);
+ 	struct q6voice_session *mvm;
+ 	int ret;
+ 
+diff --git a/sound/soc/qcom/qdsp6/q6voice-common.c b/sound/soc/qcom/qdsp6/q6voice-common.c
+index 87cfad7..d8b1bcd 100644
+--- a/sound/soc/qcom/qdsp6/q6voice-common.c
++++ b/sound/soc/qcom/qdsp6/q6voice-common.c
+@@ -14,8 +14,20 @@
+ #define APRV2_IBASIC_CMD_DESTROY_SESSION	0x0001003C
+ #define VSS_IVERSION_CMD_GET			0x00011378
+ #define VSS_IVERSION_RSP_GET			0x00011379
++#define VSS_IVOLUME_CMD_MUTE_V2			0x0001138B
++
++#define VSS_IVOLUME_DIRECTION_TX		0
++#define VSS_IVOLUME_DIRECTION_RX		1
+ 
+ #define TIMEOUT_MS	500
++#define MUTE_RAMP_MS	20
++
++struct vss_ivolume_cmd_mute_v2 {
++	struct apr_hdr hdr;
++	u16 direction;
++	u16 mute_flag;
++	u16 ramp_duration_ms;
++} __packed;
+ 
+ struct q6voice_service {
+ 	struct kref refcount;
+@@ -35,6 +47,19 @@ struct q6voice_service {
+ static DEFINE_SPINLOCK(q6voice_services_lock);
+ static struct q6voice_service *q6voice_services[Q6VOICE_SERVICE_COUNT];
+ 
++/* Name of the modem's session on the DSP */
++const char *q6voice_session_name(enum q6voice_path_type path)
++{
++	switch (path) {
++	case Q6VOICE_PATH_VOICE:
++		return "default modem voice";
++	case Q6VOICE_PATH_VOICEMMODE1:
++		return "11C05000";
++	default:
++		return NULL;
++	}
++}
++
+ static void q6voice_service_free(struct kref *ref)
+ {
+ 	struct q6voice_service *svc = container_of(ref, struct q6voice_service, refcount);
+@@ -298,6 +323,20 @@ int q6voice_common_send(struct q6voice_session *s, struct apr_hdr *hdr)
+ 	return q6voice_send_to(s, hdr, s->handle);
+ }
+ 
++/* For streams (CVS) and devices (CVP) */
++int q6voice_common_set_mute(struct q6voice_session *s, bool capture, bool mute)
++{
++	struct vss_ivolume_cmd_mute_v2 cmd = {};
++
++	cmd.hdr.pkt_size = sizeof(cmd);
++	cmd.hdr.opcode = VSS_IVOLUME_CMD_MUTE_V2;
++	cmd.direction = capture ? VSS_IVOLUME_DIRECTION_TX : VSS_IVOLUME_DIRECTION_RX;
++	cmd.mute_flag = mute;
++	cmd.ramp_duration_ms = MUTE_RAMP_MS;
++
++	return q6voice_common_send(s, &cmd.hdr);
++}
++
+ /* Version of the voice services ("CVD") on the DSP, asked from the MVM */
+ int q6voice_common_get_version(struct q6voice_session *s, unsigned int *major,
+ 			       unsigned int *minor)
+diff --git a/sound/soc/qcom/qdsp6/q6voice-common.h b/sound/soc/qcom/qdsp6/q6voice-common.h
+index dd006f3..212ca18 100644
+--- a/sound/soc/qcom/qdsp6/q6voice-common.h
++++ b/sound/soc/qcom/qdsp6/q6voice-common.h
+@@ -13,6 +13,7 @@
+ 
+ enum q6voice_service_type {
+ 	Q6VOICE_SERVICE_MVM,
++	Q6VOICE_SERVICE_CVS,
+ 	Q6VOICE_SERVICE_CVP,
+ 	Q6VOICE_SERVICE_COUNT
+ };
+@@ -42,7 +43,9 @@ int q6voice_common_probe(struct apr_device *adev, enum q6voice_service_type type
+ void q6voice_common_remove(struct apr_device *adev);
+ int q6voice_common_callback(struct apr_device *adev, const struct apr_resp_pkt *data);
+ 
++const char *q6voice_session_name(enum q6voice_path_type path);
+ int q6voice_common_send(struct q6voice_session *s, struct apr_hdr *hdr);
++int q6voice_common_set_mute(struct q6voice_session *s, bool capture, bool mute);
+ int q6voice_common_get_version(struct q6voice_session *s, unsigned int *major,
+ 			       unsigned int *minor);
+ 
+diff --git a/sound/soc/qcom/qdsp6/q6voice-dai.c b/sound/soc/qcom/qdsp6/q6voice-dai.c
+index e4de89b..c8badb7 100644
+--- a/sound/soc/qcom/qdsp6/q6voice-dai.c
++++ b/sound/soc/qcom/qdsp6/q6voice-dai.c
+@@ -18,6 +18,7 @@
+ #include <dt-bindings/sound/qcom,q6voice.h>
+ #include "q6afe.h"
+ #include "q6cvp.h"
++#include "q6cvs.h"
+ #include "q6mvm.h"
+ #include "q6voice.h"
+ #include "q6voice-common.h"
+@@ -217,7 +218,35 @@ static int q6voice_put_topology_ctl(struct snd_kcontrol *kcontrol,
+ 	return 1;
+ }
+ 
++static int q6voice_get_mute_ctl(struct snd_kcontrol *kcontrol,
++				struct snd_ctl_elem_value *ucontrol)
++{
++	struct snd_soc_component *c = snd_kcontrol_chip(kcontrol);
++	struct q6voice_dai_data *data = snd_soc_component_get_drvdata(c);
++	struct soc_mixer_control *mc = (struct soc_mixer_control *)kcontrol->private_value;
++
++	ucontrol->value.integer.value[0] =
++		q6voice_get_mute(data->v, q6voice_dai_path(mc->reg), mc->shift);
++
++	return 0;
++}
++
++static int q6voice_put_mute_ctl(struct snd_kcontrol *kcontrol,
++				struct snd_ctl_elem_value *ucontrol)
++{
++	struct snd_soc_component *c = snd_kcontrol_chip(kcontrol);
++	struct q6voice_dai_data *data = snd_soc_component_get_drvdata(c);
++	struct soc_mixer_control *mc = (struct soc_mixer_control *)kcontrol->private_value;
++
++	return q6voice_set_mute(data->v, q6voice_dai_path(mc->reg), mc->shift,
++				ucontrol->value.integer.value[0]);
++}
++
+ static const struct snd_kcontrol_new q6voice_controls[] = {
++	SOC_SINGLE_EXT("VoiceMMode1 TX Mute", VOICEMMODE1, 1, 1, 0,
++		       q6voice_get_mute_ctl, q6voice_put_mute_ctl),
++	SOC_SINGLE_EXT("VoiceMMode1 RX Mute", VOICEMMODE1, 0, 1, 0,
++		       q6voice_get_mute_ctl, q6voice_put_mute_ctl),
+ 	SOC_SINGLE_EXT("VoiceMMode1 TX Topology", VOICEMMODE1, 1, S32_MAX, 0,
+ 		       q6voice_get_topology_ctl, q6voice_put_topology_ctl),
+ 	SOC_SINGLE_EXT("VoiceMMode1 RX Topology", VOICEMMODE1, 0, S32_MAX, 0,
+@@ -346,6 +375,10 @@ static int __init q6voice_init(void)
+ 	if (ret)
+ 		goto err_cvp;
+ 
++	ret = apr_driver_register(&q6cvs_driver);
++	if (ret)
++		goto err_cvs;
++
+ 	ret = apr_driver_register(&q6mvm_driver);
+ 	if (ret)
+ 		goto err_mvm;
+@@ -353,6 +386,8 @@ static int __init q6voice_init(void)
+ 	return 0;
+ 
+ err_mvm:
++	apr_driver_unregister(&q6cvs_driver);
++err_cvs:
+ 	apr_driver_unregister(&q6cvp_driver);
+ err_cvp:
+ 	platform_driver_unregister(&q6voice_dai_driver);
+@@ -363,6 +398,7 @@ module_init(q6voice_init);
+ static void __exit q6voice_exit(void)
+ {
+ 	apr_driver_unregister(&q6mvm_driver);
++	apr_driver_unregister(&q6cvs_driver);
+ 	apr_driver_unregister(&q6cvp_driver);
+ 	platform_driver_unregister(&q6voice_dai_driver);
+ }
+diff --git a/sound/soc/qcom/qdsp6/q6voice.c b/sound/soc/qcom/qdsp6/q6voice.c
+index a8d4ab1..3554a97 100644
+--- a/sound/soc/qcom/qdsp6/q6voice.c
++++ b/sound/soc/qcom/qdsp6/q6voice.c
+@@ -14,6 +14,7 @@
+ #include <linux/soc/qcom/apr.h>
+ #include "q6core.h"
+ #include "q6cvp.h"
++#include "q6cvs.h"
+ #include "q6mvm.h"
+ #include "q6voice-common.h"
+ 
+@@ -30,8 +31,9 @@ struct q6voice_path {
+ 	struct mutex lock;
+ 	struct q6voice_port port[2];	/* indexed by capture */
+ 	u32 topology[2];
++	bool mute[2];
+ 	unsigned int ready;		/* directions with a running port */
+-	struct q6voice_session *mvm, *cvp;
++	struct q6voice_session *mvm, *cvs, *cvp;
+ };
+ 
+ struct q6voice {
+@@ -49,17 +51,36 @@ static void q6voice_path_stop(struct q6voice_path *p)
+ 
+ 	q6voice_session_release(p->cvp);
+ 	p->cvp = NULL;
++	if (p->cvs)
++		q6voice_session_release(p->cvs);
++	p->cvs = NULL;
+ 	q6voice_session_release(p->mvm);
+ 	p->mvm = NULL;
+ }
+ 
++/*
++ * Like downstream: TX is muted in the stream, so that it stays muted when
++ * the device changes, RX in the device.
++ */
++static int q6voice_send_mute(struct q6voice_session *cvs, struct q6voice_session *cvp,
++			     bool capture, bool mute)
++{
++	if (!capture)
++		return q6voice_common_set_mute(cvp, false, mute);
++
++	if (!cvs)
++		return mute ? -ENODEV : 0;
++
++	return q6voice_common_set_mute(cvs, true, mute);
++}
++
+ static int q6voice_path_start(struct q6voice_path *p)
+ {
+ 	const struct q6voice_port *rx = &p->port[0], *tx = &p->port[1];
+ 	struct q6core_svc_api_info cvp_api = {};
+ 	unsigned int major = 0, minor = 0, cvd;
+-	struct q6voice_session *mvm, *cvp;
+-	int ret;
++	struct q6voice_session *mvm, *cvs, *cvp;
++	int ret, i;
+ 
+ 	dev_dbg(p->dev, "tx port %#x %uch %u bits, rx port %#x %uch %u bits\n",
+ 		tx->port_id, tx->channels, tx->bits, rx->port_id, rx->channels, rx->bits);
+@@ -72,12 +93,19 @@ static int q6voice_path_start(struct q6voice_path *p)
+ 		dev_warn(p->dev, "unknown CVD version\n");
+ 	cvd = CVD_VERSION(major, minor);
+ 
++	cvs = q6cvs_session_create(p->type);
++	if (IS_ERR(cvs)) {
++		/* Not needed, except to mute the call */
++		dev_warn(p->dev, "failed to create CVS session: %pe\n", cvs);
++		cvs = NULL;
++	}
++
+ 	cvp = q6cvp_session_create(p->type, cvd >= CVD_VERSION(2, 2), tx, rx,
+ 				   p->topology[1], p->topology[0]);
+ 	if (IS_ERR(cvp)) {
+ 		ret = PTR_ERR(cvp);
+ 		dev_err(p->dev, "failed to create CVP session: %d\n", ret);
+-		goto err_mvm;
++		goto err_cvs;
+ 	}
+ 
+ 	q6core_get_svc_api_info(APR_SVC_ADSP_CVP, &cvp_api);
+@@ -115,11 +143,19 @@ static int q6voice_path_start(struct q6voice_path *p)
+ 	if (ret)
+ 		goto err_disable;
+ 
++	/* Before any audio. A call that can't be muted as asked for doesn't start. */
++	for (i = 0; i < ARRAY_SIZE(p->mute); i++) {
++		ret = q6voice_send_mute(cvs, cvp, i, p->mute[i]);
++		if (ret && p->mute[i])
++			goto err_detach;
++	}
++
+ 	ret = q6mvm_start(mvm, true);
+ 	if (ret)
+ 		goto err_detach;
+ 
+ 	p->mvm = mvm;
++	p->cvs = cvs;
+ 	p->cvp = cvp;
+ 
+ 	return 0;
+@@ -130,7 +166,9 @@ err_disable:
+ 	q6cvp_enable(cvp, false);
+ err_cvp:
+ 	q6voice_session_release(cvp);
+-err_mvm:
++err_cvs:
++	if (cvs)
++		q6voice_session_release(cvs);
+ 	q6voice_session_release(mvm);
+ 	dev_err(p->dev, "failed to start voice path %d: %d\n", p->type, ret);
+ 	return ret;
+@@ -181,6 +219,45 @@ void q6voice_stop(struct q6voice *v, enum q6voice_path_type path, bool capture)
+ 	p->ready &= ~BIT(capture);
+ }
+ 
++bool q6voice_get_mute(struct q6voice *v, enum q6voice_path_type path, bool capture)
++{
++	guard(mutex)(&v->paths[path].lock);
++	return v->paths[path].mute[capture];
++}
++
++/**
++ * q6voice_set_mute() - mute one direction of a voice path
++ * @v: voice driver
++ * @path: voice path
++ * @capture: direction: TX (true) or RX (false)
++ * @mute: mute or unmute
++ *
++ * Applies to the running call, if there is one, and to the next ones.
++ *
++ * Return: 1 if the setting changed, 0 if not or a negative error code
++ */
++int q6voice_set_mute(struct q6voice *v, enum q6voice_path_type path, bool capture,
++		     bool mute)
++{
++	struct q6voice_path *p = &v->paths[path];
++	int ret;
++
++	guard(mutex)(&p->lock);
++
++	if (p->mute[capture] == mute)
++		return 0;
++
++	if (p->cvp) {
++		ret = q6voice_send_mute(p->cvs, p->cvp, capture, mute);
++		if (ret)
++			return ret;
++	}
++
++	p->mute[capture] = mute;
++
++	return 1;
++}
++
+ u32 q6voice_get_topology(struct q6voice *v, enum q6voice_path_type path, bool capture)
+ {
+ 	return v->paths[path].topology[capture];
+diff --git a/sound/soc/qcom/qdsp6/q6voice.h b/sound/soc/qcom/qdsp6/q6voice.h
+index b1ea28d..5f19682 100644
+--- a/sound/soc/qcom/qdsp6/q6voice.h
++++ b/sound/soc/qcom/qdsp6/q6voice.h
+@@ -25,6 +25,10 @@ int q6voice_start(struct q6voice *v, enum q6voice_path_type path, bool capture,
+ 		  const struct q6voice_port *port);
+ void q6voice_stop(struct q6voice *v, enum q6voice_path_type path, bool capture);
+ 
++bool q6voice_get_mute(struct q6voice *v, enum q6voice_path_type path, bool capture);
++int q6voice_set_mute(struct q6voice *v, enum q6voice_path_type path, bool capture,
++		     bool mute);
++
+ u32 q6voice_get_topology(struct q6voice *v, enum q6voice_path_type path, bool capture);
+ void q6voice_set_topology(struct q6voice *v, enum q6voice_path_type path, bool capture,
+ 			  u32 topology);
