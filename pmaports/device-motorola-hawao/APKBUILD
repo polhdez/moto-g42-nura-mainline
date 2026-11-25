@@ -3,7 +3,7 @@ maintainer=""
 pkgname=device-motorola-hawao
 pkgdesc="Motorola Moto G42"
 pkgver=1
-pkgrel=15
+pkgrel=16
 url="https://postmarketos.org"
 license="MIT"
 arch="aarch64"
@@ -42,6 +42,7 @@ source="
 	ucm/HiFi.conf
 	81-libssc-motorola-hawao.rules
 	hexagonrpcd-adsp-sensorspd.conf
+	60-motorola-hawao.conf
 "
 
 build() {
@@ -51,6 +52,8 @@ build() {
 package() {
 	devicepkg_package $startdir $pkgname
 	install -Dm644 "$srcdir"/dtbo.img "$pkgdir"/boot/dtbo.img
+	install -Dm644 "$srcdir"/60-motorola-hawao.conf \
+		"$pkgdir"/usr/lib/sysctl.d/60-motorola-hawao.conf
 	install -Dm644 "$srcdir"/90-motorola-hawao-modem.rules \
 		"$pkgdir"/usr/lib/udev/rules.d/90-motorola-hawao-modem.rules
 
@@ -113,4 +116,5 @@ aca3b316d040a51b946397fc5a95df654cfde71886d4b54c9a81b802d0ae1b9da927d3c0839693b4
 f0975c5afd6773a7e1aa7aad69bfa48b3e65dcd192448a8200f587756d4aafcd3741d4388d74500b2a99a8b4668bddff5c6c5578998cd5d7cffd1e95b916f1ec  HiFi.conf
 57a03600d52d273554f5823b39b6b1c9cdb5db966ee1fa141e0a7db49ab0393416ef5a74ee55721d7a1761fccf5aacfca2daaffbb4f3f1ccb5d3fdc419e4b896  81-libssc-motorola-hawao.rules
 32aea0eaaf3a4229c677bdf901e2187f9d0f514365d1620232ff8df36449df14d01a6f3f4e21c85a2950ecc476c31d2d34d1b95efcd9a277764b22292dd3a0ef  hexagonrpcd-adsp-sensorspd.conf
+10fb2fe5406c66993dff49c24762104bd22f90990bf95e63cfd5e99e7b746b6915dd0765f578d344c97068f6aa35fba029c1bffb08ef999bcf0fa5fa04decbb5  60-motorola-hawao.conf
 "
