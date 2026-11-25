@@ -164,7 +164,11 @@ there.
 - The first boot resizes the rootfs to fill userdata, so give it a minute.
 - **SIM:** put it in slot 1. `msm-modem-uim-selection` opens the SIM session
   at boot, and Phosh then asks for the PIN. Registration can take a few
-  minutes indoors.
+  minutes indoors. `hawao-modem-rfs` lets the modem read its SIM-lock data
+  from `persist`, which is mounted read-only and never written
+  ([PORTING.md §3](PORTING.md#3-mainline-dts-fixes-needed-for-this-phone)).
+- **Calls:** choose Earpiece as the sound output first. Work in progress:
+  the other side was heard, the microphone is untested.
 - **USB networking:** `ssh <user>@172.16.42.1` over the USB cable.
 - If slot A fails to boot several times, the phone can fall back to EDL or
   LineageOS recovery. Hold **Vol-Down + Power** to get back to fastboot.
@@ -187,7 +191,7 @@ Then open Waydroid from the Phosh app grid.
 ## 8. What works
 
 See the status table in [PORTING.md §7](PORTING.md#7-hardware-status).
-Calls connect but have no audio yet.
+Call audio is work in progress (PORTING.md §8).
 
 ## 9. Back to Android
 

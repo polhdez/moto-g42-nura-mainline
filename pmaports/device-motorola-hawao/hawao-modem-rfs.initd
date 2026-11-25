@@ -1,0 +1,32 @@
+#!/sbin/openrc-run
+# The modem's read/write dir (Android: /mnt/vendor/persist/rfs/msm/mpss),
+# served in place. persist stays read-only (noload: not even a journal
+# replay); the modem's own writes go to a RAM-only overlay layer and are
+# gone at reboot. Root-only throughout.
+description="Modem RFS from persist (read-only + RAM overlay) for tqftpserv"
+
+R=/run/hawao-persist
+
+depend() {
+	need udev-settle
+	before rmtfs tqftpserv
+}
+
+start() {
+	ebegin "Mounting the modem RFS (persist read-only, writes in RAM)"
+	modprobe overlay &&
+	install -d -m 0700 -o root -g root $R $R/fs $R/rw &&
+	mount -t ext4 -o ro,noload,nosuid,nodev,noexec \
+		/dev/disk/by-partlabel/persist $R/fs &&
+	mount -t tmpfs -o mode=0700,size=16m,nosuid,nodev,noexec tmpfs $R/rw &&
+	install -d -m 0700 $R/rw/upper $R/rw/work &&
+	mount -t overlay -o "lowerdir=$R/fs/rfs/msm/mpss,upperdir=$R/rw/upper,workdir=$R/rw/work,nosuid,nodev,noexec" \
+		overlay /var/lib/tqftpserv
+	eend $?
+}
+
+stop() {
+	ebegin "Unmounting the modem RFS"
+	umount /var/lib/tqftpserv; umount $R/rw; umount $R/fs
+	eend 0
+}

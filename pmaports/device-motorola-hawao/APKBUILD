@@ -3,19 +3,21 @@ maintainer=""
 pkgname=device-motorola-hawao
 pkgdesc="Motorola Moto G42"
 pkgver=1
-pkgrel=16
+pkgrel=17
 url="https://postmarketos.org"
 license="MIT"
 arch="aarch64"
 options="!check !archcheck"
 depends="
 	alsa-ucm-conf
-	linux-motorola-hawao
+	linux-motorola-hawao>=7.2.1-r29
 	android-tools-mkbootimg
 	hexagonrpcd
 	hexagonrpcd-udev
 	iio-sensor-proxy
+	msm-modem-uim-selection
 	postmarketos-base
+	q6voiced
 	soc-qcom-qbootctl
 	rmtfs
 	soc-qcom
@@ -43,6 +45,8 @@ source="
 	81-libssc-motorola-hawao.rules
 	hexagonrpcd-adsp-sensorspd.conf
 	60-motorola-hawao.conf
+	hawao-modem-rfs.initd
+	q6voiced.conf
 "
 
 build() {
@@ -65,6 +69,10 @@ package() {
 	mkdir -p "$pkgdir"/usr/share/alsa/ucm2/conf.d/sm4250
 	ln -s ../../Motorola/hawao/hawao.conf \
 		"$pkgdir"/usr/share/alsa/ucm2/conf.d/sm4250/Motorola-Moto-G42.conf
+
+	# Call audio: the VoiceMMode1 front end
+	install -Dm644 "$srcdir"/q6voiced.conf \
+		-t "$pkgdir"/usr/share/q6voiced/
 
 	# Sensors: the ADSP sensor core reads its config through hexagonrpcd
 	install -Dm644 "$srcdir"/81-libssc-motorola-hawao.rules \
@@ -92,11 +100,12 @@ phosh() {
 }
 
 openrc() {
-	pkgdesc="Enable rmtfs (modem, WiFi), the SIM session and hexagonrpcd (sensors) on the Moto G42"
+	pkgdesc="Enable the modem, SIM, call audio and sensor services on the Moto G42"
 	install_if="$pkgname=$pkgver-r$pkgrel openrc"
 	# tqftpserv comes from soc-qcom-openrc
-	depends="rmtfs-openrc hexagonrpcd-openrc msm-modem-uim-selection-openrc"
-	mkdir "$subpkgdir"
+	depends="rmtfs-openrc hexagonrpcd-openrc msm-modem-uim-selection-openrc q6voiced-openrc"
+	install -Dm755 "$srcdir"/hawao-modem-rfs.initd \
+		"$subpkgdir"/etc/init.d/hawao-modem-rfs
 }
 
 nonfree_firmware() {
@@ -113,8 +122,10 @@ d1e9159da4f6d6279a3ca7481eb7905f2df9354973855cc9d3bbccdfbdd511189e6f612dd5d194e7
 1e88ff76baaa19fb197652af09943456c1acc0bb491059d7297e2a1bca105512118153da7c1a984365fe63ff99bbd3e385aaa9746effe09e64cff5e7b503bba5  phoc.ini
 aca3b316d040a51b946397fc5a95df654cfde71886d4b54c9a81b802d0ae1b9da927d3c0839693b4246c3855f483bd60bf0f2e21517e834ad2fbd3af4c175ebd  90-motorola-hawao-modem.rules
 5bd1236b7634fdd5b8c25be22ca615d6e1271345065f8a99afe14549a96623ede4e4254bf9c2f374f7cb5938b6e6956fd52548d535d48903518f34a69a9b31f6  hawao.conf
-f0975c5afd6773a7e1aa7aad69bfa48b3e65dcd192448a8200f587756d4aafcd3741d4388d74500b2a99a8b4668bddff5c6c5578998cd5d7cffd1e95b916f1ec  HiFi.conf
+cdaa4305ca0363c6a0de2bace29b8277f7b87cc2c5728391e81f67c0fe2ecc779a6b57f18dccca158dd091a26deeb3a596a5ac6e3afd887cbaae14d7912ab2c8  HiFi.conf
 57a03600d52d273554f5823b39b6b1c9cdb5db966ee1fa141e0a7db49ab0393416ef5a74ee55721d7a1761fccf5aacfca2daaffbb4f3f1ccb5d3fdc419e4b896  81-libssc-motorola-hawao.rules
 32aea0eaaf3a4229c677bdf901e2187f9d0f514365d1620232ff8df36449df14d01a6f3f4e21c85a2950ecc476c31d2d34d1b95efcd9a277764b22292dd3a0ef  hexagonrpcd-adsp-sensorspd.conf
 10fb2fe5406c66993dff49c24762104bd22f90990bf95e63cfd5e99e7b746b6915dd0765f578d344c97068f6aa35fba029c1bffb08ef999bcf0fa5fa04decbb5  60-motorola-hawao.conf
+9cf4ad0fede69357eab1f8ac63e738e21335e31f39e129ad69ef949f0ddb6c4a0bba8b13961f31983b49cabf3012f93a0cad0f10510cc66f3b33fe774ee43af7  hawao-modem-rfs.initd
+7f599f086dba97ac39ce98798969bc8e9c26dd3b062bb8f95852182df52814b70d49b701e27b43abeb3639b16ba053e416c14cf75e0bf4a9f2fe7c01fb0ac41c  q6voiced.conf
 "
