@@ -1,0 +1,510 @@
+From: postmarketOS hawao port
+Subject: [PATCH] Voice call profiles, and the call's own mute
+
+With PulseAudio 17 every combination of UCM devices is a card profile of its
+own, so earpiece and speaker aren't ports of one sink and switching the port
+does nothing. If there are voice call profiles with and without a speaker,
+the speaker button now switches between them, and calls start on one without
+(headphones or earpiece).
+
+The audio of calls handled by the modem and the DSP doesn't pass through
+PulseAudio: muting the source left the other side listening. If the sound
+card has a control for that ("VoiceMMode1 TX Mute", q6voice), the mute button
+sets it, whatever the state of PulseAudio's source is, and fails if it
+can't. A mute stays in place when the profile changes and is removed when
+the next call starts.
+---
+--- a/src/cad-pulse.c
++++ b/src/cad-pulse.c
+@@ -14,6 +14,7 @@
+ #include <glib-object.h>
+ #include <pulse/pulseaudio.h>
+ #include <pulse/glib-mainloop.h>
++#include <alsa/asoundlib.h>
+ #include <alsa/use-case.h>
+ #include <appstream.h>
+ 
+@@ -30,6 +31,9 @@
+ #define CARD_MODEM_CLASS "modem"
+ #define CARD_MODEM_NAME "Modem"
+ 
++/* Mutes the uplink of calls which don't go through PulseAudio (q6voice) */
++#define VOICE_MUTE_CONTROL "VoiceMMode1 TX Mute"
++
+ struct _CadPulse
+ {
+     GObject parent_instance;
+@@ -44,6 +48,10 @@
+     int source_id;
+ 
+     gboolean has_voice_profile;
++    /* Speaker and earpiece are in different voice profiles */
++    gboolean has_speaker_profile;
++    gboolean has_voice_mute;
++    gboolean in_call;
+     gchar *speaker_port;
+     gchar *earpiece_port;
+ 
+@@ -68,6 +76,86 @@
+ static gboolean init_pulseaudio_objects(gpointer data);
+ 
+ /******************************************************************************
++ * Voice mute control
++ *
++ * The audio of calls handled by the modem and the DSP doesn't go through
++ * PulseAudio, so muting the source doesn't mute the call. The sound card has
++ * a control for that.
++ ******************************************************************************/
++
++static snd_ctl_t *voice_mute_open(CadPulse *self, gboolean *muted)
++{
++    snd_ctl_elem_value_t *value;
++    int card = -1;
++
++    snd_ctl_elem_value_alloca(&value);
++    snd_ctl_elem_value_set_interface(value, SND_CTL_ELEM_IFACE_MIXER);
++    snd_ctl_elem_value_set_name(value, VOICE_MUTE_CONTROL);
++
++    while (snd_card_next(&card) == 0 && card >= 0) {
++        g_autofree gchar *name = g_strdup_printf("hw:%d", card);
++        snd_ctl_t *ctl;
++
++        if (snd_ctl_open(&ctl, name, 0) < 0)
++            continue;
++
++        if (snd_ctl_elem_read(ctl, value) == 0) {
++            self->has_voice_mute = TRUE;
++            if (muted)
++                *muted = !!snd_ctl_elem_value_get_boolean(value, 0);
++            return ctl;
++        }
++
++        snd_ctl_close(ctl);
++    }
++
++    return NULL;
++}
++
++static gboolean voice_mute_get(CadPulse *self, gboolean *muted)
++{
++    snd_ctl_t *ctl = voice_mute_open(self, muted);
++
++    if (!ctl)
++        return FALSE;
++
++    snd_ctl_close(ctl);
++    return TRUE;
++}
++
++/* Returns FALSE if the card has the control, but couldn't be muted/unmuted */
++static gboolean voice_mute_set(CadPulse *self, gboolean mute)
++{
++    snd_ctl_elem_value_t *value;
++    gboolean muted = !mute;
++    snd_ctl_t *ctl;
++    int err;
++
++    ctl = voice_mute_open(self, NULL);
++    if (!ctl) {
++        if (self->has_voice_mute)
++            g_critical("voice mute control is gone");
++        return !self->has_voice_mute;
++    }
++
++    snd_ctl_elem_value_alloca(&value);
++    snd_ctl_elem_value_set_interface(value, SND_CTL_ELEM_IFACE_MIXER);
++    snd_ctl_elem_value_set_name(value, VOICE_MUTE_CONTROL);
++    snd_ctl_elem_value_set_boolean(value, 0, mute);
++    err = snd_ctl_elem_write(ctl, value);
++    if (err < 0)
++        g_critical("failed to %s the call: %s", mute ? "mute" : "unmute", snd_strerror(err));
++    else if (snd_ctl_elem_read(ctl, value) == 0)
++        muted = !!snd_ctl_elem_value_get_boolean(value, 0);
++
++    snd_ctl_close(ctl);
++
++    g_debug("voice mute: %d", muted);
++
++    return muted == !!mute;
++}
++
++/******************************************************************************
+  * Source management
+  *
+  * The following functions take care of monitoring and configuring the default
+@@ -200,6 +288,18 @@
+     if (op)
+         pa_operation_unref(op);
+ 
++    if (self->in_call && self->mic_state != CALL_AUDIO_MIC_UNKNOWN) {
++        /*
++         * The profile changed during a call: the new source must not end up
++         * with the mute state PulseAudio remembers for it.
++         */
++        op = pa_context_set_source_mute_by_index(ctx, self->source_id,
++                                                 self->mic_state == CALL_AUDIO_MIC_OFF,
++                                                 NULL, NULL);
++        if (op)
++            pa_operation_unref(op);
++    }
++
+     if (self->mic_state == CALL_AUDIO_MIC_UNKNOWN) {
+         if (info->mute)
+             self->mic_state = CALL_AUDIO_MIC_OFF;
+@@ -444,6 +544,60 @@
+  * sound card
+  ******************************************************************************/
+ 
++typedef enum {
++    CAD_SPEAKER_ANY = 0,
++    CAD_SPEAKER_WITH,
++    CAD_SPEAKER_WITHOUT,
++} CadSpeakerFilter;
++
++static gboolean profile_is_verb(const pa_card_profile_info2 *profile, const gchar *verb)
++{
++    return profile && g_str_has_prefix(profile->name, verb);
++}
++
++static gboolean profile_has_speaker(const pa_card_info *info,
++                                    const pa_card_profile_info2 *profile)
++{
++    guint i, j;
++
++    for (i = 0; i < info->n_ports; i++) {
++        pa_card_port_info *port = info->ports[i];
++
++        if (port->type != PA_DEVICE_PORT_TYPE_SPEAKER)
++            continue;
++
++        for (j = 0; j < port->n_profiles; j++) {
++            if (g_strcmp0(port->profiles2[j]->name, profile->name) == 0)
++                return TRUE;
++        }
++    }
++
++    return FALSE;
++}
++
++/* The verb's available profile with the highest priority */
++static const pa_card_profile_info2 *find_profile(const pa_card_info *info, const gchar *verb,
++                                                 CadSpeakerFilter speaker)
++{
++    const pa_card_profile_info2 *target = NULL;
++    guint i;
++
++    for (i = 0; i < info->n_profiles; i++) {
++        const pa_card_profile_info2 *profile = info->profiles2[i];
++
++        if (!profile->available || !profile_is_verb(profile, verb))
++            continue;
++        if (speaker != CAD_SPEAKER_ANY &&
++            profile_has_speaker(info, profile) != (speaker == CAD_SPEAKER_WITH))
++            continue;
++
++        if (!target || profile->priority > target->priority)
++            target = profile;
++    }
++
++    return target;
++}
++
+ static void init_card_info(pa_context *ctx, const pa_card_info *info, int eol, void *data)
+ {
+     CadPulse *self = data;
+@@ -502,16 +656,32 @@
+ 
+     g_debug("CARD: idx=%u name='%s'", info->index, info->name);
+ 
+-    for (i = 0; i < info->n_profiles; i++) {
+-        pa_card_profile_info2 *profile = info->profiles2[i];
++    self->has_voice_profile = find_profile(info, SND_USE_CASE_VERB_VOICECALL,
++                                           CAD_SPEAKER_ANY) != NULL;
++    self->has_speaker_profile =
++        find_profile(info, SND_USE_CASE_VERB_VOICECALL, CAD_SPEAKER_WITH) != NULL &&
++        find_profile(info, SND_USE_CASE_VERB_VOICECALL, CAD_SPEAKER_WITHOUT) != NULL;
++
++    if (self->has_voice_profile) {
++        if (profile_is_verb(info->active_profile2, SND_USE_CASE_VERB_VOICECALL))
++            self->audio_mode = CALL_AUDIO_MODE_CALL;
++        else
++            self->audio_mode = CALL_AUDIO_MODE_DEFAULT;
++    }
+ 
+-        if (g_str_has_prefix(profile->name, SND_USE_CASE_VERB_VOICECALL)) {
+-            self->has_voice_profile = TRUE;
+-            if (info->active_profile2 == profile)
+-                self->audio_mode = CALL_AUDIO_MODE_CALL;
+-            else
+-                self->audio_mode = CALL_AUDIO_MODE_DEFAULT;
+-            break;
++    if (self->audio_mode == CALL_AUDIO_MODE_CALL && !self->in_call) {
++        /* callaudiod restarted during a call: keep the call as it is */
++        gboolean muted;
++
++        self->in_call = TRUE;
++        if (self->has_speaker_profile) {
++            self->speaker_state = profile_has_speaker(info, info->active_profile2) ?
++                                  CALL_AUDIO_SPEAKER_ON : CALL_AUDIO_SPEAKER_OFF;
++            g_object_set(self->manager, "speaker-state", self->speaker_state, NULL);
++        }
++        if (voice_mute_get(self, &muted)) {
++            self->mic_state = muted ? CALL_AUDIO_MIC_OFF : CALL_AUDIO_MIC_ON;
++            g_object_set(self->manager, "mic-state", self->mic_state, NULL);
+         }
+     }
+ 
+@@ -520,6 +690,7 @@
+         g_object_set(self->manager, "audio-mode", self->audio_mode, NULL);
+ 
+     g_debug("CARD:   %s voice profile", self->has_voice_profile ? "has" : "doesn't have");
++    g_debug("CARD:   %s speaker profile", self->has_speaker_profile ? "has" : "doesn't have");
+ 
+     /* Found a suitable card, let's prepare the sink/source */
+     op = pa_context_get_sink_info_list(self->ctx, init_sink_info, self);
+@@ -777,6 +948,7 @@
+ static void cad_pulse_init(CadPulse *self)
+ {
+     self->manager = G_OBJECT(cad_manager_get_default());
++    self->card_id = self->sink_id = self->source_id = -1;
+     self->audio_mode = CALL_AUDIO_MODE_UNKNOWN;
+     self->speaker_state = CALL_AUDIO_SPEAKER_UNKNOWN;
+     self->mic_state = CALL_AUDIO_MIC_UNKNOWN;
+@@ -856,51 +1028,39 @@
+ static void set_card_profile(pa_context *ctx, const pa_card_info *info, int eol, void *data)
+ {
+     CadPulseOperation *operation = data;
+-    pa_card_profile_info2 *profile;
++    const pa_card_profile_info2 *active, *target = NULL;
+     pa_operation *op = NULL;
+-    const char *target_verb = NULL;
+-
+-    if (eol != 0)
+-        return;
+ 
+-    if (!info) {
++    if (eol < 0) {
+         g_critical("PA returned no card info (eol=%d)", eol);
++        operation_complete_cb(ctx, 0, operation);
+         return;
+     }
+ 
+-    if (info->index != operation->pulse->card_id)
++    if (eol != 0)
+         return;
+ 
+-    profile = info->active_profile2;
++    active = info->active_profile2;
+ 
+-    if (g_str_has_prefix(profile->name, SND_USE_CASE_VERB_VOICECALL) && operation->value == 0) {
++    if (profile_is_verb(active, SND_USE_CASE_VERB_VOICECALL) && operation->value == 0) {
+         g_debug("switching to default profile");
+-        target_verb = SND_USE_CASE_VERB_HIFI;
+-    } else if (g_str_has_prefix(profile->name, SND_USE_CASE_VERB_HIFI) && operation->value == 1) {
++        target = find_profile(info, SND_USE_CASE_VERB_HIFI, CAD_SPEAKER_ANY);
++    } else if (profile_is_verb(active, SND_USE_CASE_VERB_HIFI) && operation->value == 1) {
+         g_debug("switching to voice profile");
+-        target_verb = SND_USE_CASE_VERB_VOICECALL;
++        /* Calls start on the headphones or the earpiece */
++        target = find_profile(info, SND_USE_CASE_VERB_VOICECALL, CAD_SPEAKER_WITHOUT);
++        if (!target)
++            target = find_profile(info, SND_USE_CASE_VERB_VOICECALL, CAD_SPEAKER_ANY);
+     }
+ 
+-    if (target_verb) {
+-        uint32_t target_priority = 0;
+-        const char *target_profile = NULL;
+-
+-        for (int i = 0; i < info->n_profiles; i++) {
+-            profile = info->profiles2[i];
+-
+-            if (profile->available &&
+-                g_str_has_prefix(profile->name, target_verb) &&
+-                profile->priority > target_priority) {
+-                target_profile = profile->name;
+-                target_priority = profile->priority;
+-            }
+-        }
+-
+-        if (target_profile) {
+-            g_debug("target profile: '%s'", target_profile);
+-            op = pa_context_set_card_profile_by_index(ctx, operation->pulse->card_id,
+-                                                      target_profile,
+-                                                      operation_complete_cb, operation);
++    if (target) {
++        g_debug("target profile: '%s'", target->name);
++        op = pa_context_set_card_profile_by_index(ctx, operation->pulse->card_id,
++                                                  target->name,
++                                                  operation_complete_cb, operation);
++        if (!op) {
++            operation_complete_cb(ctx, 0, operation);
++            return;
+         }
+     }
+ 
+@@ -912,6 +1072,54 @@
+     }
+ }
+ 
++/* Switch between the voice profiles with and without the speaker */
++static void set_speaker_profile(pa_context *ctx, const pa_card_info *info, int eol, void *data)
++{
++    CadPulseOperation *operation = data;
++    const pa_card_profile_info2 *active, *target;
++    pa_operation *op;
++
++    if (eol < 0) {
++        g_critical("PA returned no card info (eol=%d)", eol);
++        operation_complete_cb(ctx, 0, operation);
++        return;
++    }
++
++    if (eol != 0)
++        return;
++
++    active = info->active_profile2;
++
++    if (!profile_is_verb(active, SND_USE_CASE_VERB_VOICECALL)) {
++        /* Not in a call: the speaker is not in use as the call's output */
++        g_debug("%s: no voice profile active", __func__);
++        operation_complete_cb(ctx, !operation->value, operation);
++        return;
++    }
++
++    if (profile_has_speaker(info, active) == !!operation->value) {
++        g_debug("%s: nothing to be done", __func__);
++        operation_complete_cb(ctx, 1, operation);
++        return;
++    }
++
++    target = find_profile(info, SND_USE_CASE_VERB_VOICECALL,
++                          operation->value ? CAD_SPEAKER_WITH : CAD_SPEAKER_WITHOUT);
++    if (!target) {
++        g_warning("no voice profile %s speaker available", operation->value ? "with" : "without");
++        operation_complete_cb(ctx, 0, operation);
++        return;
++    }
++
++    g_debug("target profile: '%s'", target->name);
++    op = pa_context_set_card_profile_by_index(ctx, operation->pulse->card_id, target->name,
++                                              operation_complete_cb, operation);
++    if (op)
++        pa_operation_unref(op);
++    else
++        operation_complete_cb(ctx, 0, operation);
++}
++
+ static void set_output_port(pa_context *ctx, const pa_sink_info *info, int eol, void *data)
+ {
+     CadPulseOperation *operation = data;
+@@ -996,6 +1204,25 @@
+     operation->op = cad_op;
+     operation->value = mode;
+ 
++    if (mode == CALL_AUDIO_MODE_CALL && !operation->pulse->in_call) {
++        CadPulse *self = operation->pulse;
++
++        self->in_call = TRUE;
++
++        /*
++         * A mute left over from an earlier call must not make this one silent.
++         * Later requests during the call don't get here: they must not undo
++         * a mute.
++         */
++        if (voice_mute_set(self, FALSE) && self->has_voice_mute &&
++            self->mic_state != CALL_AUDIO_MIC_ON) {
++            self->mic_state = CALL_AUDIO_MIC_ON;
++            g_object_set(self->manager, "mic-state", self->mic_state, NULL);
++        }
++    } else if (mode != CALL_AUDIO_MODE_CALL) {
++        operation->pulse->in_call = FALSE;
++    }
++
+     if (mode != CALL_AUDIO_MODE_CALL) {
+         /*
+          * When ending a call, we want to make sure the mic doesn't stay muted
+@@ -1009,7 +1236,14 @@
+          * If the card has a dedicated voice profile, disable speaker so it
+          * doesn't get automatically enabled for next call.
+          */
+-        if (operation->pulse->has_voice_profile) {
++        if (operation->pulse->has_speaker_profile) {
++            /* Leaving the voice profile does that */
++            if (operation->pulse->speaker_state != CALL_AUDIO_SPEAKER_OFF) {
++                operation->pulse->speaker_state = CALL_AUDIO_SPEAKER_OFF;
++                g_object_set(operation->pulse->manager, "speaker-state",
++                             operation->pulse->speaker_state, NULL);
++            }
++        } else if (operation->pulse->has_voice_profile) {
+             CadOperation *disable_speaker_op = g_new0(CadOperation, 1);
+             disable_speaker_op->type = CAD_OPERATION_ENABLE_SPEAKER;
+ 
+@@ -1037,8 +1271,10 @@
+                                                set_output_port, operation);
+     }
+ 
+-    if (op)
+-        pa_operation_unref(op);
++    if (!op)
++        goto error;
++
++    pa_operation_unref(op);
+ 
+     return;
+ 
+@@ -1068,15 +1304,25 @@
+     g_assert(cad_op->type == CAD_OPERATION_ENABLE_SPEAKER);
+ 
+     operation->pulse = cad_pulse_get_default();
++    operation->op = cad_op;
++    operation->value = (guint)enable;
++
++    if (operation->pulse->has_speaker_profile) {
++        op = pa_context_get_card_info_by_index(operation->pulse->ctx,
++                                               operation->pulse->card_id,
++                                               set_speaker_profile, operation);
++        if (!op)
++            goto error;
++
++        pa_operation_unref(op);
++        return;
++    }
+ 
+     if (operation->pulse->sink_id < 0) {
+         g_warning("card has no usable sink");
+         goto error;
+     }
+ 
+-    operation->op = cad_op;
+-    operation->value = (guint)enable;
+-
+     op = pa_context_get_sink_info_by_index(operation->pulse->ctx,
+                                            operation->pulse->sink_id,
+                                            set_output_port, operation);
+@@ -1111,15 +1357,23 @@
+     g_assert(cad_op->type == CAD_OPERATION_MUTE_MIC);
+ 
+     operation->pulse = cad_pulse_get_default();
++    operation->op = cad_op;
++    operation->value = (guint)mute;
++
++    /* The call itself first, whatever the state of PulseAudio's source is */
++    if (!voice_mute_set(operation->pulse, mute))
++        goto error;
+ 
+     if (operation->pulse->source_id < 0) {
++        if (operation->pulse->has_voice_mute) {
++            /* The next source gets muted when it shows up */
++            operation_complete_cb(operation->pulse->ctx, 1, operation);
++            return;
++        }
+         g_warning("card has no usable source");
+         goto error;
+     }
+ 
+-    operation->op = cad_op;
+-    operation->value = (guint)mute;
+-
+     if (operation->pulse->mic_state == CALL_AUDIO_MIC_OFF && !operation->value) {
+         g_debug("mic is muted, unmuting...");
+         op = pa_context_set_source_mute_by_index(operation->pulse->ctx,

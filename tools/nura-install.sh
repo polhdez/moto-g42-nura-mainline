@@ -20,6 +20,7 @@ set -e
 pmbootstrap build linux-motorola-hawao
 pmbootstrap build firmware-motorola-hawao
 pmbootstrap build device-motorola-hawao
+pmbootstrap build --arch aarch64 callaudiod
 
 # Take --fde and --add out of the arguments. With --fde, pmbootstrap 3.11.1
 # picks postmarketos-base-nofde (shortest name) as the unlocker, so the
