@@ -1,0 +1,31 @@
+From: postmarketOS hawao port
+Subject: [PATCH] usb: dwc3: qcom-legacy: no default VBUS in peripheral mode
+
+Without a cable, and until the extcon reports one, the controller was told
+that VBUS is there, to default to device mode: it pulled up D+ as soon as a
+gadget was bound, which disturbs the charger detection of the adapter that
+is connected next. In peripheral mode there is nothing to default to, so
+use the state of the extcon.
+---
+diff --git a/drivers/usb/dwc3/dwc3-qcom-legacy.c b/drivers/usb/dwc3/dwc3-qcom-legacy.c
+--- a/drivers/usb/dwc3/dwc3-qcom-legacy.c
++++ b/drivers/usb/dwc3/dwc3-qcom-legacy.c
+@@ -213,6 +213,18 @@
+ 		return ret;
+ 	}
+ 
++	/*
++	 * Without a host mode to choose, there is no need to default to device
++	 * mode: pulling up D+ disturbs the charger detection.
++	 */
++	if (qcom->mode == USB_DR_MODE_PERIPHERAL) {
++		guard(spinlock_irqsave)(&qcom->vbus_lock);
++
++		qcom->vbus_override = extcon_get_state(qcom->edev, EXTCON_USB) > 0;
++		dwc3_qcom_write_vbus_override(qcom);
++		return 0;
++	}
++
+ 	/* Update initial VBUS override based on extcon state */
+ 	if (extcon_get_state(qcom->edev, EXTCON_USB) ||
+ 	    !extcon_get_state(host_edev, EXTCON_USB_HOST))

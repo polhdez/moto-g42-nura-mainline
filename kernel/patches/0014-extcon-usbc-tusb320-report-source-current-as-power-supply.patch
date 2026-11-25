@@ -1,24 +1,57 @@
 From: postmarketOS hawao port
-Subject: [PATCH] extcon: usbc-tusb320: report the source current as a power supply
+Subject: [PATCH] extcon: usbc-tusb320: report the source current, don't lose changes
 
 Register a USB power supply with the current an attached source advertises
 on CC (default 500 mA, 1.5 A, 3 A), so a charger that lists the TUSB320 in
-"power-supplies" can raise its input limit. The Moto G42's SGM7220 is a
-TUSB320 clone.
+"power-supplies" can raise its input limit. Read it from the chip when
+asked, since a stale one could overload the source. The Moto G42's SGM7220
+is a TUSB320 clone.
+
+INT stays low until it is cleared, and the interrupt is a falling edge: one
+I2C error or a change while handling another one left it stuck, with
+nothing more being reported. Clear the interrupt before reading the state,
+retry, serialize the updates, and look again after requesting the interrupt
+and after resume.
 ---
 diff --git a/drivers/extcon/extcon-usbc-tusb320.c b/drivers/extcon/extcon-usbc-tusb320.c
-index 920b03421..41fc23aec 100644
 --- a/drivers/extcon/extcon-usbc-tusb320.c
 +++ b/drivers/extcon/extcon-usbc-tusb320.c
-@@ -13,6 +13,7 @@
+@@ -7,12 +7,17 @@
+  */
+ 
+ #include <linux/bitfield.h>
++#include <linux/cleanup.h>
++#include <linux/delay.h>
+ #include <linux/extcon-provider.h>
+ #include <linux/i2c.h>
+ #include <linux/init.h>
  #include <linux/interrupt.h>
  #include <linux/kernel.h>
  #include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/pm.h>
 +#include <linux/power_supply.h>
  #include <linux/regmap.h>
  #include <linux/usb/typec.h>
  #include <linux/usb/typec_altmode.h>
-@@ -83,6 +84,9 @@ struct tusb320_priv {
+@@ -50,6 +55,8 @@
+ 
+ #define TUSB320L_REGA0_REVISION			0xa0
+ 
++#define TUSB320_IRQ_TRIES			10
++
+ enum tusb320_attached_state {
+ 	TUSB320_ATTACHED_STATE_NONE,
+ 	TUSB320_ATTACHED_STATE_DFP,
+@@ -74,6 +81,7 @@
+ struct tusb320_priv {
+ 	struct device *dev;
+ 	struct regmap *regmap;
++	struct mutex lock;	/* serializes the state updates */
+ 	struct extcon_dev *edev;
+ 	struct tusb320_ops *ops;
+ 	enum tusb320_attached_state state;
+@@ -83,6 +91,9 @@
  	enum typec_pwr_opmode pwr_opmode;
  	struct fwnode_handle *connector_fwnode;
  	struct usb_role_switch *role_sw;
@@ -28,32 +61,61 @@ index 920b03421..41fc23aec 100644
  };
  
  static const char * const tusb_attached_states[] = {
-@@ -371,6 +375,75 @@ static void tusb320_typec_irq_handler(struct tusb320_priv *priv, u8 reg9)
+@@ -371,20 +382,137 @@
  		typec_set_pwr_opmode(port, TYPEC_PWR_MODE_USB);
  }
  
+-static irqreturn_t tusb320_state_update_handler(struct tusb320_priv *priv,
+-						bool force_update)
++/* What an attached source advertises on CC */
++static int tusb320_read_source(struct tusb320_priv *priv, bool *online, int *ua)
+ {
+-	unsigned int reg;
++	unsigned int reg8, reg9, mode;
++	int ret;
+ 
+-	if (regmap_read(priv->regmap, TUSB320_REG9, &reg)) {
+-		dev_err(priv->dev, "error during i2c read!\n");
+-		return IRQ_NONE;
++	ret = regmap_read(priv->regmap, TUSB320_REG9, &reg9);
++	if (ret)
++		return ret;
++	ret = regmap_read(priv->regmap, TUSB320_REG8, &reg8);
++	if (ret)
++		return ret;
++
++	*online = FIELD_GET(TUSB320_REG9_ATTACHED_STATE, reg9) ==
++		  TUSB320_ATTACHED_STATE_UFP;
++	mode = FIELD_GET(TUSB320_REG8_CURRENT_MODE_DETECT, reg8);
++	if (!*online)
++		*ua = 0;
++	else if (mode == TUSB320_REG8_CURRENT_MODE_DETECT_MED)
++		*ua = 1500000;
++	else if (mode == TUSB320_REG8_CURRENT_MODE_DETECT_HI)
++		*ua = 3000000;
++	else
++		*ua = 500000;
++
++	return 0;
++}
++
 +/*
-+ * Report what an attached source advertises on CC as a USB power supply, so a
-+ * charger listing this device in "power-supplies" can raise its input limit.
++ * Report it as a USB power supply, so a charger listing this device in
++ * "power-supplies" can raise its input limit.
 + */
-+static void tusb320_psy_update(struct tusb320_priv *priv, unsigned int reg9)
++static void tusb320_psy_update(struct tusb320_priv *priv)
 +{
-+	unsigned int reg8, mode;
 +	bool online;
-+	int ua = 0;
++	int ua;
 +
-+	online = FIELD_GET(TUSB320_REG9_ATTACHED_STATE, reg9) ==
-+		 TUSB320_ATTACHED_STATE_UFP;
-+	if (online && !regmap_read(priv->regmap, TUSB320_REG8, &reg8)) {
-+		mode = FIELD_GET(TUSB320_REG8_CURRENT_MODE_DETECT, reg8);
-+		if (mode == TUSB320_REG8_CURRENT_MODE_DETECT_MED)
-+			ua = 1500000;
-+		else if (mode == TUSB320_REG8_CURRENT_MODE_DETECT_HI)
-+			ua = 3000000;
-+		else
-+			ua = 500000;
-+	}
-+
++	/* Unknown is not online: the charger then goes by its own detection */
++	if (tusb320_read_source(priv, &online, &ua)) {
++		online = false;
++		ua = 0;
+ 	}
+ 
+-	if (!force_update && !(reg & TUSB320_REG9_INTERRUPT_STATUS))
+-		return IRQ_NONE;
 +	if (online == priv->src_online && ua == priv->src_current_ua)
 +		return;
 +
@@ -68,13 +130,22 @@ index 920b03421..41fc23aec 100644
 +				    union power_supply_propval *val)
 +{
 +	struct tusb320_priv *priv = power_supply_get_drvdata(psy);
++	bool online;
++	int ret, ua;
 +
++	/* From the chip: a stale advertisement could overload a source */
 +	switch (psp) {
 +	case POWER_SUPPLY_PROP_ONLINE:
-+		val->intval = priv->src_online;
++		ret = tusb320_read_source(priv, &online, &ua);
++		if (ret)
++			return ret;
++		val->intval = online;
 +		break;
 +	case POWER_SUPPLY_PROP_CURRENT_MAX:
-+		val->intval = priv->src_current_ua;
++		ret = tusb320_read_source(priv, &online, &ua);
++		if (ret)
++			return ret;
++		val->intval = ua;
 +		break;
 +	case POWER_SUPPLY_PROP_USB_TYPE:
 +		val->intval = POWER_SUPPLY_USB_TYPE_C;
@@ -101,18 +172,85 @@ index 920b03421..41fc23aec 100644
 +	.get_property = tusb320_psy_get_property,
 +};
 +
- static irqreturn_t tusb320_state_update_handler(struct tusb320_priv *priv,
- 						bool force_update)
- {
-@@ -385,6 +458,7 @@ static irqreturn_t tusb320_state_update_handler(struct tusb320_priv *priv,
- 		return IRQ_NONE;
++/*
++ * Returns a negative error code, 0 if there was nothing to do or 1 after an
++ * update.
++ */
++static int tusb320_state_update(struct tusb320_priv *priv, bool force_update)
++{
++	unsigned int reg;
++	int ret;
++
++	guard(mutex)(&priv->lock);
++
++	ret = regmap_read(priv->regmap, TUSB320_REG9, &reg);
++	if (ret)
++		goto err;
++
++	if (!force_update && !(reg & TUSB320_REG9_INTERRUPT_STATUS) &&
++	    FIELD_GET(TUSB320_REG9_ATTACHED_STATE, reg) == priv->state)
++		return 0;
++
++	/*
++	 * Clear the interrupt before looking at the state: whatever changes
++	 * from here on raises it again. Clearing it afterwards would lose that.
++	 */
++	ret = regmap_write(priv->regmap, TUSB320_REG9, reg);
++	if (ret)
++		goto err;
++	ret = regmap_read(priv->regmap, TUSB320_REG9, &reg);
++	if (ret)
++		goto err;
  
  	tusb320_extcon_irq_handler(priv, reg);
-+	tusb320_psy_update(priv, reg);
++	tusb320_psy_update(priv);
  
  	/*
  	 * Type-C support is optional. Only call the Type-C handler if a
-@@ -510,6 +584,7 @@ static void tusb320_typec_remove(struct tusb320_priv *priv)
+@@ -393,16 +521,37 @@
+ 	if (priv->port)
+ 		tusb320_typec_irq_handler(priv, reg);
+ 
+-	regmap_write(priv->regmap, TUSB320_REG9, reg);
++	return 1;
+ 
+-	return IRQ_HANDLED;
++err:
++	dev_err(priv->dev, "error during i2c access: %d\n", ret);
++	return ret;
+ }
+ 
+-static irqreturn_t tusb320_irq_handler(int irq, void *dev_id)
++/*
++ * INT stays low until it was cleared, without another falling edge: go on
++ * until there is nothing left, and don't give up on the first I2C error.
++ */
++static bool tusb320_handle_changes(struct tusb320_priv *priv)
+ {
+-	struct tusb320_priv *priv = dev_id;
++	bool handled = false;
++	int i, ret;
++
++	for (i = 0; i < TUSB320_IRQ_TRIES; i++) {
++		ret = tusb320_state_update(priv, false);
++		if (!ret)
++			break;
++		handled = true;
++		if (ret < 0)
++			msleep(20);
++	}
+ 
+-	return tusb320_state_update_handler(priv, false);
++	return handled;
++}
++
++static irqreturn_t tusb320_irq_handler(int irq, void *dev_id)
++{
++	return IRQ_RETVAL(tusb320_handle_changes(dev_id));
+ }
+ 
+ static const struct regmap_config tusb320_regmap_config = {
+@@ -510,6 +659,7 @@
  
  static int tusb320_probe(struct i2c_client *client)
  {
@@ -120,7 +258,15 @@ index 920b03421..41fc23aec 100644
  	struct tusb320_priv *priv;
  	const void *match_data;
  	unsigned int revision;
-@@ -555,6 +630,16 @@ static int tusb320_probe(struct i2c_client *client)
+@@ -522,6 +672,7 @@
+ 		return -ENOMEM;
+ 
+ 	priv->dev = &client->dev;
++	mutex_init(&priv->lock);
+ 	i2c_set_clientdata(client, priv);
+ 
+ 	priv->regmap = devm_regmap_init_i2c(client, &tusb320_regmap_config);
+@@ -555,8 +706,18 @@
  	if (ret)
  		return ret;
  
@@ -135,5 +281,76 @@ index 920b03421..41fc23aec 100644
 +	}
 +
  	/* update initial state */
- 	tusb320_state_update_handler(priv, true);
+-	tusb320_state_update_handler(priv, true);
++	tusb320_state_update(priv, true);
  
+ 	/* Reset chip to its default state */
+ 	ret = tusb320_reset(priv);
+@@ -567,7 +728,7 @@
+ 		 * State and polarity might change after a reset, so update
+ 		 * them again and make sure the interrupt status bit is cleared.
+ 		 */
+-		tusb320_state_update_handler(priv, true);
++		tusb320_state_update(priv, true);
+ 
+ 	irq_d = irq_get_irq_data(client->irq);
+ 	if (irq_d)
+@@ -577,19 +738,36 @@
+ 					tusb320_irq_handler,
+ 					IRQF_ONESHOT | irq_trigger_type,
+ 					client->name, priv);
+-	if (ret)
++	if (ret) {
+ 		tusb320_typec_remove(priv);
++		return ret;
++	}
+ 
+-	return ret;
++	/* A change just before that raised an edge nobody saw */
++	tusb320_handle_changes(priv);
++
++	return 0;
+ }
+ 
+ static void tusb320_remove(struct i2c_client *client)
+ {
+ 	struct tusb320_priv *priv = i2c_get_clientdata(client);
+ 
++	/* The handler uses the port, and is only freed after this */
++	disable_irq(client->irq);
+ 	tusb320_typec_remove(priv);
+ }
+ 
++/* The interrupt of a change during sleep may have got lost */
++static int tusb320_resume(struct device *dev)
++{
++	tusb320_handle_changes(dev_get_drvdata(dev));
++
++	return 0;
++}
++
++static DEFINE_SIMPLE_DEV_PM_OPS(tusb320_pm_ops, NULL, tusb320_resume);
++
+ static const struct of_device_id tusb320_extcon_dt_match[] = {
+ 	{ .compatible = "ti,tusb320", .data = &tusb320_ops, },
+ 	{ .compatible = "ti,tusb320l", .data = &tusb320l_ops, },
+@@ -603,6 +781,7 @@
+ 	.driver		= {
+ 		.name	= "extcon-tusb320",
+ 		.of_match_table = tusb320_extcon_dt_match,
++		.pm = pm_sleep_ptr(&tusb320_pm_ops),
+ 	},
+ };
+ 
+diff --git a/Documentation/devicetree/bindings/extcon/extcon-usbc-tusb320.yaml b/Documentation/devicetree/bindings/extcon/extcon-usbc-tusb320.yaml
+--- a/Documentation/devicetree/bindings/extcon/extcon-usbc-tusb320.yaml
++++ b/Documentation/devicetree/bindings/extcon/extcon-usbc-tusb320.yaml
+@@ -21,6 +21,8 @@
+   interrupts:
+     maxItems: 1
+ 
++  wakeup-source: true
++
+ required:
+   - compatible
+   - reg

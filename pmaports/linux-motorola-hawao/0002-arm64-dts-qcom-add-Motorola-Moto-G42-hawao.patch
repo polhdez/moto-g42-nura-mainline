@@ -15,10 +15,9 @@ index 1707cc333..48af7c8f9 100644
  dtb-$(CONFIG_ARCH_QCOM)	+= sm7125-xiaomi-curtana.dtb
 diff --git a/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts b/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts
 new file mode 100644
-index 000000000..6742dde16
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts
-@@ -0,0 +1,1229 @@
+@@ -0,0 +1,1264 @@
 +// SPDX-License-Identifier: (GPL-2.0+ OR BSD-3-Clause)
 +/*
 + * Motorola Moto G42 (hawao)
@@ -250,13 +249,14 @@ index 000000000..6742dde16
 +		voltage-max-design-microvolt = <4450000>;
 +		voltage-min-design-microvolt = <3400000>;
 +		/*
-+		 * Stock software JEITA: 4.35 V everywhere from 0 to 45 C, 1.0 A
-+		 * (cool/warm) to 1.25 A (20-45 C). Without battery temperature
-+		 * yet, use the limit that is safe in all zones.
++		 * Stock charges with up to 4 A, and has its thermal daemon
++		 * lower that by the phone's temperature: not more than 1 A
++		 * without one.
 +		 */
-+		constant-charge-voltage-max-microvolt = <4350000>;
++		constant-charge-voltage-max-microvolt = <4450000>;
 +		constant-charge-current-max-microamp = <1000000>;
-+		charge-term-current-microamp = <240000>;
++		/* For the charger. 243 mA are full for the driver, see below */
++		charge-term-current-microamp = <120000>;
 +		precharge-current-microamp = <180000>;
 +	};
 +
@@ -543,19 +543,36 @@ index 000000000..6742dde16
 +		interrupts-extended = <&tlmm 84 IRQ_TYPE_EDGE_FALLING>;
 +		pinctrl-0 = <&typec_int>;
 +		pinctrl-names = "default";
++		wakeup-source;
 +	};
 +
-+	charger@3b {
++	charger: charger@3b {
 +		compatible = "sgmicro,sgm41542", "ti,bq25601";
 +		reg = <0x3b>;
 +		interrupts-extended = <&tlmm 96 IRQ_TYPE_EDGE_FALLING>;
 +		pinctrl-0 = <&charger_int>;
 +		pinctrl-names = "default";
++		/* Stock "sgm,chg-en-gpio", which it keeps low */
++		ce-gpios = <&tlmm 36 GPIO_ACTIVE_LOW>;
++		wakeup-source;
 +		/* Initial limit; the driver then sets it by adapter type */
 +		input-current-limit-microamp = <500000>;
 +		power-supplies = <&typec>;
-+		input-voltage-limit-microvolt = <4500000>;
++		input-voltage-limit-microvolt = <4600000>;
 +		monitored-battery = <&battery>;
++
++		/*
++		 * Stock values. Up to so many degrees C: charge up to so many
++		 * mV (0: the maximum) with so many mA, above that with so many.
++		 */
++		mmi,mmi-temp-zones = <0 4200 1000 0>,
++				     <10 4250 2500 1000>,
++				     <15 0 2500 2500>,
++				     <45 0 4000 4000>,
++				     <60 4200 4000 0>;
++		mmi,max-fv-mv = <4450>;
++		mmi,max-fcc-ma = <4000>;
++		mmi,chrg-iterm-ma = <243>;
 +	};
 +};
 +
@@ -807,8 +824,8 @@ index 000000000..6742dde16
 + * peripheral mode for USB networking / adb-style debugging.
 + */
 +&usb {
-+	/* VBUS state for the glue; without it the controller never halts */
-+	extcon = <&typec>;
++	/* The charger tells when USB may start: after the adapter detection */
++	extcon = <&charger>;
 +	qcom,select-utmi-as-pipe-clk;
 +	status = "okay";
 +};
@@ -825,6 +842,23 @@ index 000000000..6742dde16
 +	vdda-pll-supply = <&pm6125_l12>;
 +	vdda-phy-dpdm-supply = <&pm6125_l15>;
 +	status = "okay";
++};
++
++/*
++ * The stock watchdog settings: bark after 11 s without a pet, which resets
++ * the phone, 9.36 s between the pets, all running CPUs have to answer first.
++ */
++&{/soc@0/watchdog@f017000} {
++	compatible = "qcom,msm-watchdog";
++	reg-names = "wdt-base";
++	interrupts = <GIC_SPI 3 IRQ_TYPE_EDGE_RISING>,
++		     <GIC_SPI 4 IRQ_TYPE_LEVEL_HIGH>;
++	qcom,bark-time = <11000>;
++	qcom,pet-time = <9360>;
++	qcom,ipi-ping;
++	qcom,wakeup-enable;
++
++	/delete-property/ clocks;
 +};
 +
 +&xo_board {

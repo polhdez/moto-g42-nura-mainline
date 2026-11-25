@@ -9,9 +9,11 @@
 /dts-v1/;
 
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/leds/common.h>
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/sound/qcom,q6afe.h>
 #include <dt-bindings/sound/qcom,q6asm.h>
+#include <dt-bindings/sound/qcom,q6voice.h>
 #include "sm6225.dtsi"
 #include "pm6125.dtsi"
 
@@ -40,6 +42,12 @@
 
 	aliases {
 		mmc0 = &sdhc_2;
+		serial1 = &uart3;
+	};
+
+	/* SMEM item 134 for the modem: which phone, radio variant, hwrev */
+	mmi-unit-info {
+		compatible = "motorola,mmi-unit-info";
 	};
 
 
@@ -149,6 +157,15 @@
 			};
 		};
 
+		/* Voice calls: opened by q6voiced */
+		voice-dai-link {
+			link-name = "VoiceMMode1";
+
+			cpu {
+				sound-dai = <&q6voicedai VOICEMMODE1>;
+			};
+		};
+
 		speaker-dai-link {
 			link-name = "Speaker Playback";
 
@@ -222,14 +239,61 @@
 		voltage-max-design-microvolt = <4450000>;
 		voltage-min-design-microvolt = <3400000>;
 		/*
-		 * Stock software JEITA: 4.35 V everywhere from 0 to 45 C, 1.0 A
-		 * (cool/warm) to 1.25 A (20-45 C). Without battery temperature
-		 * yet, use the limit that is safe in all zones.
+		 * Stock charges with up to 4 A, and has its thermal daemon
+		 * lower that by the phone's temperature: not more than 1 A
+		 * without one.
 		 */
-		constant-charge-voltage-max-microvolt = <4350000>;
+		constant-charge-voltage-max-microvolt = <4450000>;
 		constant-charge-current-max-microamp = <1000000>;
-		charge-term-current-microamp = <240000>;
+		/* For the charger. 243 mA are full for the driver, see below */
+		charge-term-current-microamp = <120000>;
 		precharge-current-microamp = <180000>;
+	};
+
+	/*
+	 * Stock (moto_regulator_vibrator) switches the motor's supply with
+	 * gpio25 (2.6 V). gpio97 adds 3.0 V only for pulses up to 80 ms;
+	 * the plain 2.6 V supply is what stock uses for longer ones.
+	 */
+	/*
+	 * The flash LED driver sits on camera CCI master 1 (gpio29 SDA,
+	 * gpio30 SCL). The CCI needs the camera clock controller, which
+	 * mainline lacks for this SoC: bit-bang it.
+	 */
+	flash_i2c: i2c-flash {
+		compatible = "i2c-gpio";
+		sda-gpios = <&tlmm 29 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		scl-gpios = <&tlmm 30 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		i2c-gpio,delay-us = <5>;
+		pinctrl-0 = <&flash_i2c_default>;
+		pinctrl-names = "default";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		/* OCP81373 (stock also fits an AW36514); ID 0x3a here */
+		led-controller@63 {
+			compatible = "ocs,ocp81373";
+			reg = <0x63>;
+			/* stock powers up both custom GPIOs before I2C */
+			enable-gpios = <&tlmm 85 GPIO_ACTIVE_HIGH>,
+				       <&tlmm 93 GPIO_ACTIVE_HIGH>;
+			pinctrl-0 = <&flash_en_default>;
+			pinctrl-names = "default";
+
+			led {
+				function = LED_FUNCTION_TORCH;
+				color = <LED_COLOR_ID_WHITE>;
+				/* ~2.92 mA steps; keep continuous use cool */
+				led-max-microamp = <200000>;
+			};
+		};
+	};
+
+	vibrator {
+		compatible = "gpio-vibrator";
+		enable-gpios = <&tlmm 25 GPIO_ACTIVE_HIGH>;
+		pinctrl-0 = <&vib_en_default>;
+		pinctrl-names = "default";
 	};
 
 	gpio-keys {
@@ -249,6 +313,93 @@
 };
 
 &tlmm {
+	flash_i2c_default: flash-i2c-default-state {
+		pins = "gpio29", "gpio30";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+	};
+
+	flash_en_default: flash-en-default-state {
+		pins = "gpio85", "gpio93";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+		output-low;
+	};
+
+	/*
+	 * Bluetooth UART: keep RX pulled up so it doesn't float (noise reads
+	 * as frames) while the WCN3950 is powered down.
+	 */
+	bt_uart_default: bt-uart-default-state {
+		cts-pins {
+			pins = "gpio8";
+			function = "qup3";
+			drive-strength = <2>;
+			bias-bus-hold;
+		};
+
+		rts-pins {
+			pins = "gpio9";
+			function = "qup3";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		tx-pins {
+			pins = "gpio10";
+			function = "qup3";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		rx-pins {
+			pins = "gpio11";
+			function = "qup3";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+	};
+
+	bt_uart_sleep: bt-uart-sleep-state {
+		cts-pins {
+			pins = "gpio8";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-bus-hold;
+		};
+
+		rts-pins {
+			pins = "gpio9";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-pull-down;
+		};
+
+		tx-pins {
+			pins = "gpio10";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+
+		rx-pins {
+			pins = "gpio11";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+	};
+
+	vib_en_default: vib-en-default-state {
+		pins = "gpio25";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+		output-low;
+	};
+
 	wcd_reset_n: wcd-reset-n-active {
 		drive-strength = <0x10>;
 		output-high;
@@ -382,19 +533,36 @@
 		interrupts-extended = <&tlmm 84 IRQ_TYPE_EDGE_FALLING>;
 		pinctrl-0 = <&typec_int>;
 		pinctrl-names = "default";
+		wakeup-source;
 	};
 
-	charger@3b {
+	charger: charger@3b {
 		compatible = "sgmicro,sgm41542", "ti,bq25601";
 		reg = <0x3b>;
 		interrupts-extended = <&tlmm 96 IRQ_TYPE_EDGE_FALLING>;
 		pinctrl-0 = <&charger_int>;
 		pinctrl-names = "default";
+		/* Stock "sgm,chg-en-gpio", which it keeps low */
+		ce-gpios = <&tlmm 36 GPIO_ACTIVE_LOW>;
+		wakeup-source;
 		/* Initial limit; the driver then sets it by adapter type */
 		input-current-limit-microamp = <500000>;
 		power-supplies = <&typec>;
-		input-voltage-limit-microvolt = <4500000>;
+		input-voltage-limit-microvolt = <4600000>;
 		monitored-battery = <&battery>;
+
+		/*
+		 * Stock values. Up to so many degrees C: charge up to so many
+		 * mV (0: the maximum) with so many mA, above that with so many.
+		 */
+		mmi,mmi-temp-zones = <0 4200 1000 0>,
+				     <10 4250 2500 1000>,
+				     <15 0 2500 2500>,
+				     <45 0 4000 4000>,
+				     <60 4200 4000 0>;
+		mmi,max-fv-mv = <4450>;
+		mmi,max-fcc-ma = <4000>;
+		mmi,chrg-iterm-ma = <243>;
 	};
 };
 
@@ -646,6 +814,8 @@
  * peripheral mode for USB networking / adb-style debugging.
  */
 &usb {
+	/* The charger tells when USB may start: after the adapter detection */
+	extcon = <&charger>;
 	qcom,select-utmi-as-pipe-clk;
 	status = "okay";
 };
@@ -662,6 +832,23 @@
 	vdda-pll-supply = <&pm6125_l12>;
 	vdda-phy-dpdm-supply = <&pm6125_l15>;
 	status = "okay";
+};
+
+/*
+ * The stock watchdog settings: bark after 11 s without a pet, which resets
+ * the phone, 9.36 s between the pets, all running CPUs have to answer first.
+ */
+&{/soc@0/watchdog@f017000} {
+	compatible = "qcom,msm-watchdog";
+	reg-names = "wdt-base";
+	interrupts = <GIC_SPI 3 IRQ_TYPE_EDGE_RISING>,
+		     <GIC_SPI 4 IRQ_TYPE_LEVEL_HIGH>;
+	qcom,bark-time = <11000>;
+	qcom,pet-time = <9360>;
+	qcom,ipi-ping;
+	qcom,wakeup-enable;
+
+	/delete-property/ clocks;
 };
 
 &xo_board {
@@ -839,6 +1026,12 @@
 	status = "okay";
 };
 
+/* Unused so far, but the RPM only shuts XO down once every master slept */
+&remoteproc_cdsp {
+	firmware-name = "qcom/sm6225/motorola/hawao/cdsp.mbn";
+	status = "okay";
+};
+
 &remoteproc_mpss {
 	firmware-name = "qcom/sm6225/motorola/hawao/modem.mbn";
 	status = "okay";
@@ -854,6 +1047,36 @@
 	 * (Motorola's bdwlan_hawao_ipa.bin) */
 	firmware-name = "motorola/hawao";
 	status = "okay";
+};
+
+/*
+ * Bluetooth: the WCN3988 module reports SoC 0x40070130, a WCN3950 (stock
+ * loads cmbtfw13.tlv/cmnv13.bin). Supplies and SW_CTRL (gpio87) as stock.
+ */
+&uart3 {
+	/* RX wakeup and pin states as on the QRB2210 RB1 (same pins) */
+	interrupts-extended = <&intc GIC_SPI 330 IRQ_TYPE_LEVEL_HIGH>,
+			      <&tlmm 11 IRQ_TYPE_EDGE_FALLING>;
+	pinctrl-0 = <&bt_uart_default>;
+	pinctrl-1 = <&bt_uart_sleep>;
+	pinctrl-names = "default", "sleep";
+	status = "okay";
+
+	bluetooth {
+		compatible = "qcom,wcn3950-bt";
+
+		vddio-supply = <&pm6125_l9>;
+		vddxo-supply = <&pm6125_l16>;
+		vddrf-supply = <&pm6125_l17>;
+		vddch0-supply = <&pm6125_l23>;
+		swctrl-gpios = <&tlmm 87 GPIO_ACTIVE_HIGH>;
+		max-speed = <3200000>;
+		/*
+		 * The controller ignores HCI_IBS_WAKE_IND after a host-sent
+		 * SLEEP_IND (firmware/NVM identical to stock).
+		 */
+		qcom,no-host-sleep;
+	};
 };
 
 /*
@@ -976,12 +1199,16 @@
 			reg = <0 3>;
 
 			/*
+			 * As stock (wcd937x qcom,tx_swr_ch_map): the TX macro
+			 * reads master port 1 as SWR_MIC0-3 and port 2 as
+			 * SWR_MIC4-7, and the mic paths use SWR_MIC0 (ADC1)
+			 * and SWR_MIC4 (ADC2).
 			 * WCD9370 TX Port 1 (ADC1)               <=> SWR Port 1
-			 * WCD9370 TX Port 2 (ADC2, 3)            <=> SWR Port 1
-			 * WCD9370 TX Port 3 (DMIC0,1,2,3 & MBHC) <=> SWR Port 2
+			 * WCD9370 TX Port 2 (ADC2, 3)            <=> SWR Port 2
+			 * WCD9370 TX Port 3 (DMIC0,1,2,3 & MBHC) <=> SWR Port 3
 			 * WCD9370 TX Port 4 (DMIC4,5,6,7)        <=> SWR Port 3
 			 */
-			qcom,tx-port-mapping = <1 1 2 3>;
+			qcom,tx-port-mapping = <1 2 3 3>;
 
 			/*
 			 * Static channel mapping between slave and master tx
@@ -990,7 +1217,7 @@
 			 * dmic2, dmic3, dmic4, dmic5, dmic6, dmic7.
 			 */
 			qcom,tx-channel-mapping = /bits/ 8
-			<1 2 1 1 2 3 3 4 1 2 3 4>;
+			<1 1 2 1 2 3 3 4 1 2 3 4>;
 		};
 	};
 

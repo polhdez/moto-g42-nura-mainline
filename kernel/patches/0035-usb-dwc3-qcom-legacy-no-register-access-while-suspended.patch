@@ -1,0 +1,111 @@
+From: postmarketOS hawao port
+Subject: [PATCH] usb: dwc3: qcom-legacy: no register access while suspended
+
+The Type-C driver resumes before this one, since it is a supplier. If the
+cable was connected or disconnected during sleep, it reports that before
+this controller has its clocks, and the notifier wrote the registers then,
+which can hang the system. Only remember the state then, and write it from
+dwc3_qcom_resume(), as Qualcomm's driver does with its resume work.
+---
+diff --git a/drivers/usb/dwc3/dwc3-qcom-legacy.c b/drivers/usb/dwc3/dwc3-qcom-legacy.c
+--- a/drivers/usb/dwc3/dwc3-qcom-legacy.c
++++ b/drivers/usb/dwc3/dwc3-qcom-legacy.c
+@@ -20,6 +20,7 @@
+ #include <linux/usb/of.h>
+ #include <linux/reset.h>
+ #include <linux/iopoll.h>
++#include <linux/spinlock.h>
+ #include <linux/usb/hcd.h>
+ #include <linux/usb.h>
+ #include "core.h"
+@@ -87,6 +88,7 @@
+ 
+ 	enum usb_dr_mode	mode;
+ 	bool			select_utmi_clk;
++	spinlock_t		vbus_lock;	/* for the two below */
+ 	bool			vbus_override;
+ 	bool			is_suspended;
+ 	bool			pm_suspended;
+@@ -118,11 +120,9 @@
+ 	readl(base + offset);
+ }
+ 
+-static void dwc3_qcom_vbus_override_enable(struct dwc3_qcom *qcom, bool enable)
++static void dwc3_qcom_write_vbus_override(struct dwc3_qcom *qcom)
+ {
+-	qcom->vbus_override = enable;
+-
+-	if (enable) {
++	if (qcom->vbus_override) {
+ 		dwc3_qcom_setbits(qcom->qscratch_base, QSCRATCH_SS_PHY_CTRL,
+ 				  LANE0_PWR_PRESENT);
+ 		dwc3_qcom_setbits(qcom->qscratch_base, QSCRATCH_HS_PHY_CTRL,
+@@ -135,6 +135,20 @@
+ 	}
+ }
+ 
++/*
++ * The cable may be reported while the controller has no clocks: early on
++ * resume, if it was connected during sleep. Accessing the registers then
++ * hangs the system, so leave them to dwc3_qcom_resume().
++ */
++static void dwc3_qcom_vbus_override_enable(struct dwc3_qcom *qcom, bool enable)
++{
++	guard(spinlock_irqsave)(&qcom->vbus_lock);
++
++	qcom->vbus_override = enable;
++	if (!qcom->is_suspended)
++		dwc3_qcom_write_vbus_override(qcom);
++}
++
+ static int dwc3_qcom_vbus_notifier(struct notifier_block *nb,
+ 				   unsigned long event, void *ptr)
+ {
+@@ -441,6 +455,9 @@
+ 			dev_err(qcom->dev, "port-%d HS-PHY not in L2\n", i + 1);
+ 	}
+ 
++	scoped_guard(spinlock_irqsave, &qcom->vbus_lock)
++		qcom->is_suspended = true;
++
+ 	for (i = qcom->num_clocks - 1; i >= 0; i--)
+ 		clk_disable_unprepare(qcom->clks[i]);
+ 
+@@ -458,8 +475,6 @@
+ 		dwc3_qcom_enable_interrupts(qcom);
+ 	}
+ 
+-	qcom->is_suspended = true;
+-
+ 	return 0;
+ }
+ 
+@@ -496,7 +511,10 @@
+ 	 */
+ 	if (qcom->select_utmi_clk)
+ 		dwc3_qcom_select_utmi_clk(qcom);
+-	dwc3_qcom_vbus_override_enable(qcom, qcom->vbus_override);
++	scoped_guard(spinlock_irqsave, &qcom->vbus_lock) {
++		dwc3_qcom_write_vbus_override(qcom);
++		qcom->is_suspended = false;
++	}
+ 
+ 	/* Clear existing events from PHY related to L2 in/out */
+ 	for (i = 0; i < qcom->num_ports; i++) {
+@@ -505,8 +523,6 @@
+ 				  PWR_EVNT_LPM_IN_L2_MASK | PWR_EVNT_LPM_OUT_L2_MASK);
+ 	}
+ 
+-	qcom->is_suspended = false;
+-
+ 	return 0;
+ }
+ 
+@@ -760,6 +776,7 @@
+ 
+ 	platform_set_drvdata(pdev, qcom);
+ 	qcom->dev = &pdev->dev;
++	spin_lock_init(&qcom->vbus_lock);
+ 
+ 	qcom->resets = devm_reset_control_array_get_optional_exclusive(dev);
+ 	if (IS_ERR(qcom->resets)) {

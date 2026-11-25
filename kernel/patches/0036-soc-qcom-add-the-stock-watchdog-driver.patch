@@ -1,0 +1,547 @@
+From: postmarketOS hawao port
+Subject: [PATCH] soc: qcom: add the watchdog driver of the stock kernel
+
+Nothing used the hardware watchdog, and the bootloader does not start it:
+a kernel that stopped working left the phone as it was, charging for
+instance, with no temperature watched.
+
+Port the stock driver as it is: a real-time thread pets the watchdog every
+9.36 s after all running CPUs answered, the bark after 11 s resets the phone
+and the bite is 3 s later, a panic leaves the panic timeout plus 10 s, and
+in sleep it is petted and kept (it freezes itself, qcom,wakeup-enable).
+Left out: crash dumps, interrupt statistics, the userspace pet and the sysfs
+attributes, per CPU interrupts.
+---
+diff --git a/drivers/soc/qcom/watchdog_v2.c b/drivers/soc/qcom/watchdog_v2.c
+new file mode 100644
+--- /dev/null
++++ b/drivers/soc/qcom/watchdog_v2.c
+@@ -0,0 +1,498 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Copyright (c) 2012-2020, The Linux Foundation. All rights reserved.
++ *
++ * The watchdog driver of the stock kernel, without its crash dumps (memory
++ * dump, minidump, log buffer, interrupt statistics), the userspace pet and
++ * sysfs, and watchdogs with a per CPU interrupt.
++ */
++
++#include <linux/cpu.h>
++#include <linux/cpu_pm.h>
++#include <linux/cpumask.h>
++#include <linux/delay.h>
++#include <linux/interrupt.h>
++#include <linux/io.h>
++#include <linux/jiffies.h>
++#include <linux/kernel.h>
++#include <linux/kthread.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/panic.h>
++#include <linux/panic_notifier.h>
++#include <linux/platform_device.h>
++#include <linux/sched.h>
++#include <linux/sched/clock.h>
++#include <linux/smp.h>
++#include <linux/timer.h>
++#include <linux/wait.h>
++#include <uapi/linux/sched/types.h>
++
++#define MODULE_NAME "msm_watchdog"
++#define WDT0_RST	0x04
++#define WDT0_EN		0x08
++#define WDT0_STS	0x0C
++#define WDT0_BARK_TIME	0x10
++#define WDT0_BITE_TIME	0x14
++
++#define EN		0
++#define UNMASKED_INT_EN 1
++
++#define MASK_SIZE	32
++
++static struct msm_watchdog_data *wdog_data;
++
++static int cpu_idle_pc_state[NR_CPUS];
++
++struct msm_watchdog_data {
++	void __iomem *base;
++	struct device *dev;
++	unsigned int pet_time;
++	unsigned int bark_time;
++	int bark_irq;
++	int bite_irq;
++	bool do_ipi_ping;
++	bool wakeup_irq_enable;
++	unsigned long long last_pet;
++	unsigned int min_slack_ticks;
++	unsigned long long min_slack_ns;
++	cpumask_t alive_mask;
++	struct notifier_block panic_blk;
++
++	bool enabled;
++
++	struct task_struct *watchdog_task;
++	struct timer_list pet_timer;
++	wait_queue_head_t pet_complete;
++
++	bool timer_expired;
++	unsigned long long timer_fired;
++	unsigned long long thread_start;
++	unsigned long long ping_start[NR_CPUS];
++	unsigned long long ping_end[NR_CPUS];
++};
++
++/*
++ * On the kernel command line specify
++ * watchdog_v2.enable=1 to enable the watchdog
++ * By default watchdog is turned on
++ */
++static int enable = 1;
++module_param(enable, int, 0000);
++
++/*
++ * On the kernel command line specify
++ * watchdog_v2.WDT_HZ=<clock val in HZ> to set Watchdog
++ * ticks. By default it is set to 32765.
++ */
++static long WDT_HZ = 32765;
++module_param(WDT_HZ, long, 0000);
++
++/*
++ * Watchdog ipi optimization:
++ * Does not ping cores in low power mode at pet time to save power.
++ * This feature is enabled by default.
++ *
++ * On the kernel command line specify
++ * watchdog_v2.ipi_en=1 to disable this optimization.
++ */
++static int ipi_en;
++module_param(ipi_en, int, 0444);
++
++static void dump_cpu_alive_mask(struct msm_watchdog_data *wdog_dd)
++{
++	static char alive_mask_buf[MASK_SIZE];
++
++	scnprintf(alive_mask_buf, MASK_SIZE, "%*pb1", cpumask_pr_args(
++				&wdog_dd->alive_mask));
++	dev_info(wdog_dd->dev, "cpu alive mask from last pet %s\n",
++				alive_mask_buf);
++}
++
++static int msm_watchdog_suspend(struct device *dev)
++{
++	struct msm_watchdog_data *wdog_dd = dev_get_drvdata(dev);
++
++	if (!enable)
++		return 0;
++	__raw_writel(1, wdog_dd->base + WDT0_RST);
++	if (wdog_dd->wakeup_irq_enable) {
++		/* Make sure register write is complete before proceeding */
++		mb();
++		wdog_dd->last_pet = sched_clock();
++		return 0;
++	}
++	__raw_writel(0, wdog_dd->base + WDT0_EN);
++	/* Make sure watchdog is suspended before setting enable */
++	mb();
++	wdog_dd->enabled = false;
++	wdog_dd->last_pet = sched_clock();
++	return 0;
++}
++
++static int msm_watchdog_resume(struct device *dev)
++{
++	struct msm_watchdog_data *wdog_dd = dev_get_drvdata(dev);
++
++	if (!enable)
++		return 0;
++	if (wdog_dd->wakeup_irq_enable) {
++		__raw_writel(1, wdog_dd->base + WDT0_RST);
++		/* Make sure register write is complete before proceeding */
++		mb();
++		wdog_dd->last_pet = sched_clock();
++		return 0;
++	}
++	__raw_writel(1, wdog_dd->base + WDT0_EN);
++	__raw_writel(1, wdog_dd->base + WDT0_RST);
++	/* Make sure watchdog is reset before setting enable */
++	mb();
++	wdog_dd->enabled = true;
++	wdog_dd->last_pet = sched_clock();
++	return 0;
++}
++
++static int panic_wdog_handler(struct notifier_block *this,
++			      unsigned long event, void *ptr)
++{
++	struct msm_watchdog_data *wdog_dd = container_of(this,
++				struct msm_watchdog_data, panic_blk);
++
++	if (panic_timeout == 0) {
++		__raw_writel(0, wdog_dd->base + WDT0_EN);
++		/* Make sure watchdog is enabled before notifying the caller */
++		mb();
++	} else {
++		__raw_writel(WDT_HZ * (panic_timeout + 10),
++				wdog_dd->base + WDT0_BARK_TIME);
++		__raw_writel(WDT_HZ * (panic_timeout + 10),
++				wdog_dd->base + WDT0_BITE_TIME);
++		__raw_writel(1, wdog_dd->base + WDT0_RST);
++	}
++	return NOTIFY_DONE;
++}
++
++static void pet_watchdog(struct msm_watchdog_data *wdog_dd)
++{
++	int slack, i, count, prev_count = 0;
++	unsigned long long time_ns;
++	unsigned long long slack_ns;
++	unsigned long long bark_time_ns = wdog_dd->bark_time * 1000000ULL;
++
++	for (i = 0; i < 2; i++) {
++		count = (__raw_readl(wdog_dd->base + WDT0_STS) >> 1) & 0xFFFFF;
++		if (count != prev_count) {
++			prev_count = count;
++			i = 0;
++		}
++	}
++	slack = ((wdog_dd->bark_time * WDT_HZ) / 1000) - count;
++	if (slack < wdog_dd->min_slack_ticks)
++		wdog_dd->min_slack_ticks = slack;
++	__raw_writel(1, wdog_dd->base + WDT0_RST);
++	time_ns = sched_clock();
++	slack_ns = (wdog_dd->last_pet + bark_time_ns) - time_ns;
++	if (slack_ns < wdog_dd->min_slack_ns)
++		wdog_dd->min_slack_ns = slack_ns;
++	wdog_dd->last_pet = time_ns;
++}
++
++static void keep_alive_response(void *info)
++{
++	int cpu = smp_processor_id();
++	struct msm_watchdog_data *wdog_dd = info;
++
++	cpumask_set_cpu(cpu, &wdog_dd->alive_mask);
++	wdog_dd->ping_end[cpu] = sched_clock();
++	/* Make sure alive mask is cleared and set in order */
++	smp_mb();
++}
++
++/*
++ * If this function does not return, it implies one of the
++ * other cpu's is not responsive.
++ */
++static void ping_other_cpus(struct msm_watchdog_data *wdog_dd)
++{
++	int cpu;
++
++	cpumask_clear(&wdog_dd->alive_mask);
++	/* Make sure alive mask is cleared and set in order */
++	smp_mb();
++	for_each_cpu(cpu, cpu_online_mask) {
++		/* CPUs isolated by the stock scheduler don't exist here */
++		if (!cpu_idle_pc_state[cpu]) {
++			wdog_dd->ping_start[cpu] = sched_clock();
++			smp_call_function_single(cpu, keep_alive_response,
++						 wdog_dd, 1);
++		}
++	}
++}
++
++static void pet_task_wakeup(struct timer_list *t)
++{
++	struct msm_watchdog_data *wdog_dd =
++		timer_container_of(wdog_dd, t, pet_timer);
++
++	wdog_dd->timer_expired = true;
++	wdog_dd->timer_fired = sched_clock();
++	wake_up(&wdog_dd->pet_complete);
++}
++
++static __ref int watchdog_kthread(void *arg)
++{
++	struct msm_watchdog_data *wdog_dd = arg;
++	unsigned long delay_time = 0;
++	struct sched_attr attr = {
++		.size = sizeof(attr),
++		.sched_policy = SCHED_FIFO,
++		.sched_priority = MAX_RT_PRIO - 1,
++	};
++	int ret, cpu;
++
++	sched_setattr_nocheck(current, &attr);
++	while (!kthread_should_stop()) {
++		do {
++			ret = wait_event_interruptible(wdog_dd->pet_complete,
++						wdog_dd->timer_expired);
++		} while (ret != 0);
++
++		wdog_dd->thread_start = sched_clock();
++		for_each_cpu(cpu, cpu_present_mask)
++			wdog_dd->ping_start[cpu] = wdog_dd->ping_end[cpu] = 0;
++
++		if (wdog_dd->do_ipi_ping)
++			ping_other_cpus(wdog_dd);
++
++		wdog_dd->timer_expired = false;
++
++		if (enable) {
++			delay_time = msecs_to_jiffies(wdog_dd->pet_time);
++			pet_watchdog(wdog_dd);
++		}
++		/* Check again before scheduling
++		 * Could have been changed on other cpu
++		 */
++		mod_timer(&wdog_dd->pet_timer, jiffies + delay_time);
++	}
++	return 0;
++}
++
++static int wdog_cpu_pm_notify(struct notifier_block *self,
++			      unsigned long action, void *v)
++{
++	int cpu;
++
++	cpu = raw_smp_processor_id();
++
++	switch (action) {
++	case CPU_PM_ENTER:
++		cpu_idle_pc_state[cpu] = 1;
++		break;
++	case CPU_PM_ENTER_FAILED:
++	case CPU_PM_EXIT:
++		cpu_idle_pc_state[cpu] = 0;
++		break;
++	}
++
++	return NOTIFY_OK;
++}
++
++static struct notifier_block wdog_cpu_pm_nb = {
++	.notifier_call = wdog_cpu_pm_notify,
++};
++
++static void msm_trigger_wdog_bite(void)
++{
++	if (!wdog_data)
++		return;
++
++	pr_info("Causing a watchdog bite!");
++	__raw_writel(1, wdog_data->base + WDT0_BITE_TIME);
++	/* Make sure bite time is written before we reset */
++	mb();
++	__raw_writel(1, wdog_data->base + WDT0_RST);
++	/* Make sure we wait only after reset */
++	mb();
++	/* Delay to make sure bite occurs */
++	mdelay(10000);
++	pr_err("Wdog - STS: 0x%x, CTL: 0x%x, BARK TIME: 0x%x, BITE TIME: 0x%x",
++		__raw_readl(wdog_data->base + WDT0_STS),
++		__raw_readl(wdog_data->base + WDT0_EN),
++		__raw_readl(wdog_data->base + WDT0_BARK_TIME),
++		__raw_readl(wdog_data->base + WDT0_BITE_TIME));
++	/*
++	 * This function induces the non-secure bite and control
++	 * should not return to the calling function. Non-secure
++	 * bite interrupt is affined to all the cores and it may
++	 * not be handled by the same cores which configured
++	 * non-secure bite. So add forever loop here.
++	 */
++	while (1)
++		udelay(1);
++}
++
++static irqreturn_t wdog_bark_handler(int irq, void *dev_id)
++{
++	struct msm_watchdog_data *wdog_dd = dev_id;
++	unsigned long nanosec_rem;
++	unsigned long long t = sched_clock();
++	unsigned long long last = wdog_dd->last_pet;
++
++	nanosec_rem = do_div(t, 1000000000);
++	dev_info(wdog_dd->dev, "Watchdog bark! Now = %lu.%06lu\n",
++			(unsigned long) t, nanosec_rem / 1000);
++
++	nanosec_rem = do_div(last, 1000000000);
++	dev_info(wdog_dd->dev, "Watchdog last pet at %lu.%06lu\n",
++			(unsigned long) last, nanosec_rem / 1000);
++	if (wdog_dd->do_ipi_ping)
++		dump_cpu_alive_mask(wdog_dd);
++
++	msm_trigger_wdog_bite();
++	return IRQ_HANDLED;
++}
++
++static void init_watchdog_data(struct msm_watchdog_data *wdog_dd)
++{
++	unsigned long delay_time;
++	u32 val;
++	u64 timeout;
++	int ret;
++
++	ret = devm_request_irq(wdog_dd->dev, wdog_dd->bark_irq,
++			wdog_bark_handler, IRQF_TRIGGER_RISING,
++					"apps_wdog_bark", wdog_dd);
++	if (ret) {
++		dev_err(wdog_dd->dev, "failed to request bark irq\n");
++		return;
++	}
++
++	delay_time = msecs_to_jiffies(wdog_dd->pet_time);
++	wdog_dd->min_slack_ticks = UINT_MAX;
++	wdog_dd->min_slack_ns = ULLONG_MAX;
++	timeout = (wdog_dd->bark_time * WDT_HZ) / 1000;
++	__raw_writel(timeout, wdog_dd->base + WDT0_BARK_TIME);
++	__raw_writel(timeout + 3 * WDT_HZ, wdog_dd->base + WDT0_BITE_TIME);
++
++	wdog_dd->panic_blk.notifier_call = panic_wdog_handler;
++	atomic_notifier_chain_register(&panic_notifier_list,
++				       &wdog_dd->panic_blk);
++	init_waitqueue_head(&wdog_dd->pet_complete);
++	wdog_dd->timer_expired = false;
++	wake_up_process(wdog_dd->watchdog_task);
++	timer_setup(&wdog_dd->pet_timer, pet_task_wakeup, 0);
++	wdog_dd->pet_timer.expires = jiffies + delay_time;
++	add_timer(&wdog_dd->pet_timer);
++
++	val = BIT(EN);
++	if (wdog_dd->wakeup_irq_enable)
++		val |= BIT(UNMASKED_INT_EN);
++	__raw_writel(val, wdog_dd->base + WDT0_EN);
++	__raw_writel(1, wdog_dd->base + WDT0_RST);
++	wdog_dd->last_pet = sched_clock();
++	wdog_dd->enabled = true;
++
++	if (!ipi_en)
++		cpu_pm_register_notifier(&wdog_cpu_pm_nb);
++	dev_info(wdog_dd->dev, "MSM Watchdog Initialized\n");
++}
++
++static const struct of_device_id msm_wdog_match_table[] = {
++	{ .compatible = "qcom,msm-watchdog" },
++	{}
++};
++
++static int msm_wdog_dt_to_pdata(struct platform_device *pdev,
++					struct msm_watchdog_data *pdata)
++{
++	struct device_node *node = pdev->dev.of_node;
++	int ret;
++
++	pdata->base = devm_platform_ioremap_resource_byname(pdev, "wdt-base");
++	if (IS_ERR(pdata->base)) {
++		dev_err(&pdev->dev, "%s cannot map wdog register space\n",
++				__func__);
++		return PTR_ERR(pdata->base);
++	}
++
++	pdata->bark_irq = platform_get_irq(pdev, 0);
++	if (pdata->bark_irq < 0)
++		return pdata->bark_irq;
++	pdata->bite_irq = platform_get_irq_optional(pdev, 1);
++	ret = of_property_read_u32(node, "qcom,bark-time", &pdata->bark_time);
++	if (ret) {
++		dev_err(&pdev->dev, "reading bark time failed\n");
++		return -ENXIO;
++	}
++	ret = of_property_read_u32(node, "qcom,pet-time", &pdata->pet_time);
++	if (ret) {
++		dev_err(&pdev->dev, "reading pet time failed\n");
++		return -ENXIO;
++	}
++	pdata->do_ipi_ping = of_property_read_bool(node, "qcom,ipi-ping");
++	if (!pdata->bark_time) {
++		dev_err(&pdev->dev, "%s watchdog bark time not setup\n",
++								__func__);
++		return -ENXIO;
++	}
++	if (!pdata->pet_time) {
++		dev_err(&pdev->dev, "%s watchdog pet time not setup\n",
++								__func__);
++		return -ENXIO;
++	}
++	pdata->wakeup_irq_enable = of_property_read_bool(node,
++							 "qcom,wakeup-enable");
++	return 0;
++}
++
++static int msm_watchdog_probe(struct platform_device *pdev)
++{
++	int ret;
++	struct msm_watchdog_data *wdog_dd;
++
++	if (!pdev->dev.of_node || !enable)
++		return -ENODEV;
++	wdog_dd = devm_kzalloc(&pdev->dev, sizeof(*wdog_dd), GFP_KERNEL);
++	if (!wdog_dd)
++		return -ENOMEM;
++	ret = msm_wdog_dt_to_pdata(pdev, wdog_dd);
++	if (ret)
++		return ret;
++
++	wdog_data = wdog_dd;
++	wdog_dd->dev = &pdev->dev;
++	platform_set_drvdata(pdev, wdog_dd);
++	cpumask_clear(&wdog_dd->alive_mask);
++	wdog_dd->watchdog_task = kthread_create(watchdog_kthread, wdog_dd,
++			"msm_watchdog");
++	if (IS_ERR(wdog_dd->watchdog_task))
++		return PTR_ERR(wdog_dd->watchdog_task);
++	init_watchdog_data(wdog_dd);
++
++	return 0;
++}
++
++static const struct dev_pm_ops msm_watchdog_dev_pm_ops = {
++	.suspend_noirq = msm_watchdog_suspend,
++	.resume_noirq = msm_watchdog_resume,
++};
++
++static struct platform_driver msm_watchdog_driver = {
++	.probe = msm_watchdog_probe,
++	.driver = {
++		.name = MODULE_NAME,
++		.pm = &msm_watchdog_dev_pm_ops,
++		.of_match_table = msm_wdog_match_table,
++		.suppress_bind_attrs = true,
++	},
++};
++
++static int __init init_watchdog(void)
++{
++	return platform_driver_register(&msm_watchdog_driver);
++}
++
++pure_initcall(init_watchdog);
++MODULE_DESCRIPTION("MSM Watchdog Driver");
++MODULE_LICENSE("GPL v2");
+diff --git a/drivers/soc/qcom/Kconfig b/drivers/soc/qcom/Kconfig
+--- a/drivers/soc/qcom/Kconfig
++++ b/drivers/soc/qcom/Kconfig
+@@ -274,6 +274,15 @@
+ 	  Client driver for the WCNSS_CTRL SMD channel, used to download nv
+ 	  firmware to a newly booted WCNSS chip.
+ 
++config QCOM_WATCHDOG_V2
++	bool "QTI Watchdog Support"
++	depends on ARCH_QCOM
++	help
++	  This enables the watchdog module. It causes kernel panic if the
++	  watchdog times out. It allows for detection of cpu hangs and
++	  deadlocks. It does not run during the bootup process, so it will
++	  not catch any early lockups.
++
+ config QCOM_APR
+ 	tristate "Qualcomm APR/GPR Bus (Asynchronous/Generic Packet Router)"
+ 	depends on ARCH_QCOM || COMPILE_TEST
+diff --git a/drivers/soc/qcom/Makefile b/drivers/soc/qcom/Makefile
+--- a/drivers/soc/qcom/Makefile
++++ b/drivers/soc/qcom/Makefile
+@@ -34,6 +34,7 @@
+ obj-$(CONFIG_QCOM_SPM)		+= spm.o
+ obj-$(CONFIG_QCOM_STATS)	+= qcom_stats.o
+ obj-$(CONFIG_QCOM_WCNSS_CTRL) += wcnss_ctrl.o
++obj-$(CONFIG_QCOM_WATCHDOG_V2) += watchdog_v2.o
+ obj-$(CONFIG_QCOM_APR) += apr.o
+ obj-$(CONFIG_QCOM_LLCC) += llcc-qcom.o
+ obj-$(CONFIG_QCOM_KRYO_L2_ACCESSORS) +=	kryo-l2-accessors.o

@@ -1,0 +1,115 @@
+From: postmarketOS hawao port
+Subject: [PATCH] misc: fastrpc: resume interrupted calls
+
+A call that is interrupted, by a signal or to freeze the thread, returned
+-ERESTARTSYS and was made again. The DSP got it twice; the sensor process
+of the ADSP crashes then, so every system sleep crashed the ADSP and took
+the sound card away.
+
+The DSP is still working on the call, or has answered it since: wait for
+that one when the same thread makes it again, as Qualcomm's driver does.
+Only a thread that is being killed gives its buffers up.
+---
+diff --git a/drivers/misc/fastrpc.c b/drivers/misc/fastrpc.c
+--- a/drivers/misc/fastrpc.c
++++ b/drivers/misc/fastrpc.c
+@@ -18,6 +18,7 @@
+ #include <linux/of_platform.h>
+ #include <linux/rpmsg.h>
+ #include <linux/scatterlist.h>
++#include <linux/sched/signal.h>
+ #include <linux/slab.h>
+ #include <linux/firmware/qcom/qcom_scm.h>
+ #include <uapi/misc/fastrpc.h>
+@@ -233,6 +234,7 @@
+ 	int pid;
+ 	int client_id;
+ 	u32 sc;
++	bool interrupted;
+ 	u32 *crc;
+ 	u64 ctxid;
+ 	u64 msg_sz;
+@@ -1239,13 +1241,39 @@
+ 
+ }
+ 
++/*
++ * A call that was interrupted, by a signal or to freeze the thread, is made
++ * again by the same thread. The DSP is still working on it, or has answered
++ * since: go on with that one, as Qualcomm's driver does. Sent a second time,
++ * it crashes the ADSP's sensor process for instance.
++ */
++static struct fastrpc_invoke_ctx *
++fastrpc_context_restore_interrupted(struct fastrpc_user *fl, u32 handle, u32 sc,
++				    struct fastrpc_invoke_args *args)
++{
++	struct fastrpc_invoke_ctx *ctx;
++
++	guard(spinlock)(&fl->lock);
++
++	list_for_each_entry(ctx, &fl->pending, node) {
++		if (ctx->interrupted && ctx->pid == current->pid &&
++		    ctx->sc == sc && ctx->msg.handle == handle) {
++			ctx->interrupted = false;
++			ctx->args = args;
++			return ctx;
++		}
++	}
++
++	return NULL;
++}
++
+ static int fastrpc_internal_invoke(struct fastrpc_user *fl,  u32 kernel,
+ 				   u32 handle, u32 sc,
+ 				   struct fastrpc_invoke_args *args)
+ {
+ 	struct fastrpc_invoke_ctx *ctx = NULL;
+ 	struct fastrpc_buf *buf, *b;
+-
++	bool interrupted = false;
+ 	int err = 0;
+ 
+ 	if (!fl->sctx)
+@@ -1259,6 +1287,12 @@
+ 		return -EPERM;
+ 	}
+ 
++	if (!kernel) {
++		ctx = fastrpc_context_restore_interrupted(fl, handle, sc, args);
++		if (ctx)
++			goto wait;
++	}
++
+ 	ctx = fastrpc_context_alloc(fl, kernel, sc, args);
+ 	if (IS_ERR(ctx))
+ 		return PTR_ERR(ctx);
+@@ -1274,11 +1308,13 @@
+ 	if (err)
+ 		goto bail;
+ 
++wait:
+ 	if (kernel) {
+ 		if (!wait_for_completion_timeout(&ctx->work, 10 * HZ))
+ 			err = -ETIMEDOUT;
+ 	} else {
+ 		err = wait_for_completion_interruptible(&ctx->work);
++		interrupted = err == -ERESTARTSYS;
+ 	}
+ 
+ 	if (err)
+@@ -1305,7 +1341,14 @@
+ 		fastrpc_context_put(ctx);
+ 	}
+ 
+-	if (err == -ERESTARTSYS) {
++	if (interrupted && !fatal_signal_pending(current)) {
++		/* The caller's copy of the arguments goes away now */
++		spin_lock(&fl->lock);
++		ctx->args = NULL;
++		ctx->interrupted = true;
++		spin_unlock(&fl->lock);
++	} else if (err == -ERESTARTSYS) {
++		/* Nobody comes back for it: keep what the DSP may still use */
+ 		spin_lock(&fl->lock);
+ 		list_for_each_entry_safe(buf, b, &fl->mmaps, node) {
+ 			list_del(&buf->node);
