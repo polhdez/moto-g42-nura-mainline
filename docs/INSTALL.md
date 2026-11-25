@@ -60,8 +60,10 @@ tools/setup-pmaports.sh $P                    # device + kernel packages, temp f
 ```
 
 `setup-pmaports.sh` copies `device-motorola-hawao` and `linux-motorola-hawao`
-into `$P/device/testing/`. It also copies two patched upstream packages,
-`logbookd` and `gmobile`, into `$P/temp/` until their fixes land upstream.
+into `$P/device/testing/`. It also copies three patched upstream packages into
+`$P/temp/`: `logbookd` and `gmobile`, until their fixes land upstream, and
+`callaudiod`, without which the loudspeaker and mute buttons don't work in
+calls.
 
 If pmbootstrap complains that it can't find the pmaports directory, add
 `--aports $P` to every `pmbootstrap` command below.
@@ -93,11 +95,13 @@ pmbootstrap config boot_size 512
 pmbootstrap build linux-motorola-hawao
 pmbootstrap build firmware-motorola-hawao
 pmbootstrap build device-motorola-hawao
+pmbootstrap build --arch aarch64 callaudiod
 ```
 
-The kernel takes a while. pmbootstrap asks for your sudo password for its
-chroots. `pmbootstrap kconfig check linux-motorola-hawao` should report no
-problems: the default options (including `DM_CRYPT` for encryption) and the
+`--arch aarch64` is needed for `callaudiod`: pmbootstrap would build it for the
+PC otherwise. The kernel takes a while. pmbootstrap asks for your sudo password
+for its chroots. `pmbootstrap kconfig check linux-motorola-hawao` should report
+no problems: the default options (including `DM_CRYPT` for encryption) and the
 Waydroid options.
 
 ## 5. Install and flash
