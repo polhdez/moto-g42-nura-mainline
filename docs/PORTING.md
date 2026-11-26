@@ -173,12 +173,17 @@ the phone boot-loops (and after a few loops lands in Qualcomm EDL, see §6).
     not see a battery or gives an invalid reading stops charging (stock keeps
     the last values). An open sensor reads as -20 °C, a shorted one as 80 °C;
   - charging is off after shutdown, when the driver is unbound, and until the
-    first reading at boot; turning it off is verified;
+    first reading at boot; turning it off is verified. A charger connected
+    to the switched-off phone turns it on (charger mode, see §8), so the
+    driver takes over; the chip keeps charging off until then (its watchdog
+    is off, so it doesn't fall back to its defaults);
   - userspace can only lower the limits or turn charging off;
   - a port once detected as a USB host stays at 500 mA until disconnected.
 
   Not ported: QC 9 V, thermal mitigation, releasing D+/D- in the USB PHY
-  during the adapter detection (it works without).
+  during the adapter detection (it works without), and the gauge's current
+  correction below 2.5 °C (stock rescales the current reading there; at
+  higher temperatures its gauge settings are the ones used here).
 
   The charge enable pin (gpio36, stock "sgm,chg-en-gpio") is the second way
   to turn charging off, for when the bus fails. A gauge that lost its setup
@@ -435,7 +440,7 @@ output.
 | WiFi (WCN3988) | ✅ | 2.4 + 5 GHz; MAC is random until bootmac runs (§3) |
 | Bluetooth (WCN3950) | ✅ | hci_qca on uart3 (cmbtfw13/cmnv13), host-side IBS sleep off (patch 0020, `qcom,no-host-sleep`), UART interrupt kept handled while suspending (patch 0038); scan works, pairing/audio untested |
 | Modem | 🟡 | registers on LTE with the SIM in slot 1 once the unit info is in SMEM (patch 0028, §3); SIM session via `msm-modem-uim-selection`, SIM-lock data via `hawao-modem-rfs` (§3); GLINK reopen fix (patch 0018); AT ports ignored by MM (udev rule). Calls on 3G and 2G, outgoing and incoming: earpiece, loudspeaker, microphone and mute work (patches 0029, 0039, `q6voiced`, callaudiod fork, §3); headphones are not used for calls, the volume keys do not change the call volume (§8). Mobile data, SMS and VoLTE untested; VoWiFi would need the modem's IWLAN path, which nothing on Linux drives. Restarting the modem resets the phone (IPA) |
-| Battery level | ✅ | SM5602 fuel gauge (patch 0005): Android configured it, the driver loads the battery model only if the gauge lost it |
+| Battery level | ✅ | SM5602 fuel gauge (patch 0005): Android configured it, the driver loads the battery model only if the gauge lost it. `voltage_ocv` read wrong before r32 (used the voltage format); charging doesn't use it |
 | Charging | ✅ | SGM41542 via `bq256xx` (patch 0006) with Motorola's policy: temperature zones, full and recharge, input limit by adapter type (SGM7220 via tusb320, patch 0014), detected before USB starts (patch 0037); only under supervision (§3). At most 1 A, 5 V only. Open tests: §8 |
 | Watchdog | ✅ | the stock kernel's driver (patch 0036); a deliberate CPU hang reset the phone; kept in deep sleep |
 | Audio: speaker + earpiece | ✅ | AW88261 amps on primary MI2S (patches 0010, 0011, §3); UCM in device-motorola-hawao: Speaker = both amps (stereo), Earpiece = top amp only |
@@ -456,22 +461,30 @@ What was only simulated, only built, or not seen on the phone yet. Last
 tested kernel: 7.2.1 #84 (the package's r31 sources plus test-only prints;
 the charging tests below ran on #80 and earlier).
 
-Charging, tested on the phone: 94 → 100 % at 500 mA (kernel #76), full at
-100 % and 243 mA, adapter detection (5 PC and 6 wall charger plug-ins right),
-booting on a wall charger (DCP) and on a PC (SDP), unplug and bad contacts;
-on a wall charger from 95 %: DCP after 0.16 s, 0.70 A falling to 0.40 A in
-6.5 min at the voltage limit (4.457 V at most), 24 °C, stopped at unplug.
-The recorder used before this last run read the chip's fault register, which
-clears on read and may have hidden a fault from the driver. Not yet:
+Charging, tested on the phone with kernels #76 to #80 and with #32 (package
+r31; r32 only fixes the gauge's `voltage_ocv`):
 
-* charging at up to 1 A on a wall charger, from 85 % or less; overnight;
+* PC (SDP, 500 mA): 94 → 100 % (#76) and 95 → 100 % (#32), stopped at 100 %
+  below 243 mA (209 mA), 4.456 V at most;
+* wall charger (DCP, 2 A input) from 83 %: 0.97 A until the battery reached
+  4.45 V after about 5 minutes, then tapering to 0.46 A at 92 % in 26 minutes;
+  from 92 % again: full after 37 minutes, stopped at 100 % and 236 mA. 4.457 V
+  at most, 22 to 28 °C, no faults. Earlier recorders read the chip's fault
+  register, which clears on read; this one doesn't;
+* switched off: plugging in a charger turns the phone on. ABL boots in
+  charger mode (`androidboot.mode=charger`), postmarketOS boots as usual (it
+  has no charging screen) and the driver took over 0.9 s after the kernel
+  started;
+* adapter detection: 5 PC and 6 wall charger plug-ins right, booting on
+  either, unplug and bad contacts; woken from deep sleep by a wall charger
+  after 14 s (DCP, 2 A) and by a PC after 61 s (SDP, 500 mA, USB after the
+  detection) with #80.
+
+Not yet:
+
+* a long phase at 1 A (from about 50 %); overnight;
 * starting again at 98 % while connected (simulated only);
-* longer sleeps with the new USB start. Done with #80: woken from deep sleep
-  by a wall charger after 14 s (DCP, 2 A) and by a PC after 61 s (SDP,
-  500 mA, USB after the detection); afterwards the sound card, the
-  accelerometer, WiFi and the modem answered;
-* sound playback with #80 (only call audio was heard);
-* switched off with a charger connected: who charges, and up to where;
+* longer sleeps with a charger connected;
 * Type-C sources with 1.5 A and 3 A, CDP ports, hubs and other PCs;
   many more plug-ins, then drop the "stays at 500 mA" rule (§3);
 * the temperature limits: simulated only, never to be tried by heating or
@@ -506,13 +519,12 @@ yet:
   (IPA).
 
 Packages: r31 of linux-motorola-hawao, r19 of device-motorola-hawao and r1 of
-callaudiod have not been built with pmbootstrap and installed as packages
-(the kernel, the profiles and callaudiod ran on the phone, installed by
-hand). Untested until then: the crash settings (sysctl, `panic=5`), q6voiced
-started by OpenRC at boot (OpenRC's cached dependencies were older than its
-config; `rc-update -u` fixed that, started by hand since) and the dependency
-on `callaudiod-voice-mute`. Patch 0040 was in every kernel tested since the
-modem came up, but in no package before r31.
+callaudiod were built with pmbootstrap and installed with `pmbootstrap
+sideload`, with all subpackages named. After
+the reboot: kernel #32 from the package, q6voiced started at boot, the crash
+settings active (`panic=5`), callaudiod r1 running. Not yet with the
+packages: a call (the calls above ran on #84, the same sources, installed by
+hand). r32 has not been built yet.
 
 Sleep, with the SIM registered (weak signal, RSRP about -120 dBm) and WiFi
 connected, through elogind, RTC wake (#81 and #82):
