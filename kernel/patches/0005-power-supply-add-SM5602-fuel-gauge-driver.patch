@@ -47,7 +47,7 @@ diff --git a/drivers/power/supply/sm5602_fg.c b/drivers/power/supply/sm5602_fg.c
 new file mode 100644
 --- /dev/null
 +++ b/drivers/power/supply/sm5602_fg.c
-@@ -0,0 +1,589 @@
+@@ -0,0 +1,601 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Silicon Mitus SM5602 fuel gauge
@@ -211,7 +211,6 @@ new file mode 100644
 +	return (raw & SM5602_SIGN) ? -magnitude : magnitude;
 +}
 +
-+/* SOC/OCV/voltage share one format; returns permille or microvolts */
 +static int sm5602_get_soc_permille(struct sm5602_fg *fg, int *permille)
 +{
 +	unsigned int raw;
@@ -233,6 +232,19 @@ new file mode 100644
 +		return ret;
 +	/* 2.7 V offset, 1800 mV per 19622 counts */
 +	*uv = (2700 + sm5602_sign(raw, 1800 * (raw & 0x7fff) / 19622)) * 1000;
++	return 0;
++}
++
++/* The open-circuit voltage has its own format: 1/2048 V per count */
++static int sm5602_get_ocv_uv(struct sm5602_fg *fg, int *uv)
++{
++	unsigned int raw;
++	int ret = sm5602_read(fg, SM5602_REG_OCV, &raw);
++
++	if (ret)
++		return ret;
++	/* As Motorola's fg_read_ocv() */
++	*uv = ((raw & 0x0fff) * 1000 / 2048 + ((raw & 0xf000) >> 11) * 1000) * 1000;
 +	return 0;
 +}
 +
@@ -384,7 +396,7 @@ new file mode 100644
 +		ret = sm5602_get_voltage_uv(fg, SM5602_REG_VOLTAGE, &val->intval);
 +		break;
 +	case POWER_SUPPLY_PROP_VOLTAGE_OCV:
-+		ret = sm5602_get_voltage_uv(fg, SM5602_REG_OCV, &val->intval);
++		ret = sm5602_get_ocv_uv(fg, &val->intval);
 +		break;
 +	case POWER_SUPPLY_PROP_CURRENT_NOW:
 +		ret = sm5602_get_current_ua(fg, &val->intval);
