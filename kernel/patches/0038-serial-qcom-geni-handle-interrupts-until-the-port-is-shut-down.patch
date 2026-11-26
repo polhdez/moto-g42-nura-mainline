@@ -1,0 +1,30 @@
+From: postmarketOS hawao port
+Subject: [PATCH] serial: qcom-geni: handle interrupts until the port is shut down
+
+uart_suspend_port() marks the port suspended, and only disables its
+interrupt in shutdown(). The handler returned IRQ_NONE in between without
+clearing anything, so data received at that moment (here: from the
+Bluetooth chip) kept the level interrupt asserted until the core disabled
+it for good ("nobody cared"): Bluetooth was gone until the next boot, and
+the next suspends failed with a timeout. As the vendor driver does, only
+ignore interrupts of a suspended console.
+---
+diff --git a/drivers/tty/serial/qcom_geni_serial.c b/drivers/tty/serial/qcom_geni_serial.c
+--- a/drivers/tty/serial/qcom_geni_serial.c
++++ b/drivers/tty/serial/qcom_geni_serial.c
+@@ -1068,7 +1068,14 @@
+ 	struct tty_port *tport = &uport->state->port;
+ 	struct qcom_geni_serial_port *port = to_dev_port(uport);
+ 
+-	if (uport->suspended)
++	/*
++	 * As in the vendor driver, only for the console: uart_suspend_port()
++	 * marks the port suspended long before shutdown() disables the
++	 * interrupt. Anything received in between keeps the level interrupt
++	 * asserted, and if it is never cleared, the core disables it for good
++	 * ("nobody cared").
++	 */
++	if (uport->suspended && uart_console(uport))
+ 		return IRQ_NONE;
+ 
+ 	uart_port_lock(uport);

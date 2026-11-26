@@ -212,6 +212,42 @@ the phone boot-loops (and after a few loops lands in Qualcomm EDL, see §6).
   The SIM also needs its provisioning session opened (the stock RIL does
   this), so the device package enables `msm-modem-uim-selection`; without it
   ModemManager reports `sim-missing` and Phosh hides the modem.
+* **Modem: its own files in persist.** On Android tqftpserv's `/readwrite` is
+  `persist:/rfs/msm/mpss`, which holds the SIM-lock data
+  (`datablock/slid_00`). With an empty directory the SIM accepts the PIN but
+  stays in `check-personalization-state` and the radio stays off; an empty
+  `datablock/` (as on the G82) is not enough. `hawao-modem-rfs` serves the
+  files in place: persist mounted `ro,noload`, the modem's writes in a RAM
+  overlay (it refuses to start on a read-only directory), everything 0700
+  root. The files hold the phone's identity: never copy or commit them.
+* **Calls.** The DSP carries the audio (patch 0029); `q6voiced` opens hw:0,3
+  during a call and the DAPM routes say where it goes. The sound does not
+  pass through PulseAudio, so the amplifier's volume is the call volume, and
+  muting PulseAudio's source does not mute the call. Calls leave LTE for
+  3G/2G (no VoLTE yet).
+  * *Mute* (patch 0039): "VoiceMMode1 TX Mute" sends the DSP the command
+    behind stock's "Voice Tx Mute" (the HAL's mute button), "VoiceMMode1 RX
+    Mute" the one behind "Voice Rx Device Mute". Both hold for the next call
+    too; a call that should be muted but can't be does not start.
+  * *Outputs*: the UCM verb "Voice Call" has one device per output, each with
+    the mic stock uses for it (earpiece + bottom mic, loudspeaker + top mic).
+    Separate mic devices don't work: alsa-lib makes the Supported and
+    Conflicting lists symmetric, so a mic could only be enabled after its
+    output and the other way round ("Failed to enable UCM device").
+  * *Routes*: both verbs set the same ones. q6voiced can open the PCM before
+    callaudiod has switched the verb, and a call without routes does not
+    start. Instead the received side is muted except in the call devices,
+    so that a call can't start at music volume in the ear.
+  * *Mic switching*: the codec takes its SoundWire ports when the stream
+    starts. With only one mic's ADC switched on, the other one records
+    digital silence for the rest of the call. Both are on, "TX SMIC MUX0"
+    picks one.
+  * *callaudiod* (`pmaports/temp/callaudiod`): switches between the call
+    profiles for the loudspeaker button (PulseAudio 17 makes each combination
+    a profile, switching ports does nothing) and sets the DSP's mute for the
+    mute button. A mute stays over a loudspeaker switch and is cleared when
+    the next call starts. device-motorola-hawao-phosh depends on it, so that
+    an update to Alpine's callaudiod can't drop the mute unnoticed.
 * **Reading the modem's log (DIAG).** `qcom-diag` (diag-router) plus
   `tools/modem/diag-capture.py` record the modem's F3 messages from its
   boot, and `tools/modem/f3-decode.py` decodes them with `qdsp6m.qdb` from
@@ -324,7 +360,8 @@ the phone boot-loops (and after a few loops lands in Qualcomm EDL, see §6).
 README.md                         quick start
 docs/PORTING.md                   this document
 pmaports/linux-motorola-hawao/    kernel APKBUILD, patches, config
-pmaports/device-motorola-hawao/   deviceinfo, kernel-cmdline.conf, dtbo.dts/.img
+pmaports/device-motorola-hawao/   deviceinfo, kernel-cmdline.conf, dtbo.dts/.img, UCM
+pmaports/temp/                    patched upstream packages (callaudiod, gmobile, logbookd)
 kernel/sm6225-motorola-hawao.dts  the device tree (also inside patch 0002)
 kernel/patches/                   patches against sm6225-mainline linux-v.7.2.1 @ f5a976a8
 tools/setup-pmaports.sh           copy the packages into a pmaports checkout
@@ -403,9 +440,9 @@ output.
 | SD card | 🟡 | controller + CD gpio probe, untested with a card |
 | GPU (Adreno 610) | ✅ | same DRM device as the display |
 | WiFi (WCN3988) | ✅ | 2.4 + 5 GHz; MAC is random until bootmac runs (§3) |
-| Bluetooth (WCN3950) | ✅ | hci_qca on uart3 (cmbtfw13/cmnv13), host-side IBS sleep off (patch 0020, `qcom,no-host-sleep`); scan works, pairing/audio untested |
-| Modem | 🟡 | registers on LTE with the SIM in slot 1 once the unit info is in SMEM (patch 0028, §3); SIM session via `msm-modem-uim-selection`; GLINK reopen fix (patch 0018); AT ports ignored by MM (udev rule). Calls connect; their audio needs `q6voiced` and UCM routes on top of the voice driver (patch 0029, §8). Mobile data, SMS and VoLTE untested; VoWiFi would need the modem's IWLAN path, which nothing on Linux drives. Restarting the modem resets the phone (IPA) |
-| Battery level | ✅ | SM5602 fuel gauge (patch 0005): Android configured it, the driver loads the battery model only if the gauge lost it. `voltage_ocv` reads wrong (fixed in calls-wip, kernel r32); charging doesn't use it |
+| Bluetooth (WCN3950) | ✅ | hci_qca on uart3 (cmbtfw13/cmnv13), host-side IBS sleep off (patch 0020, `qcom,no-host-sleep`), UART interrupt kept handled while suspending (patch 0038); scan works, pairing/audio untested |
+| Modem | 🟡 | registers on LTE with the SIM in slot 1 once the unit info is in SMEM (patch 0028, §3); SIM session via `msm-modem-uim-selection`, SIM-lock data via `hawao-modem-rfs` (§3); GLINK reopen fix (patch 0018); AT ports ignored by MM (udev rule). Calls on 3G and 2G, outgoing and incoming: earpiece, loudspeaker, microphone and mute work (patches 0029, 0039, `q6voiced`, callaudiod fork, §3); headphones are not used for calls, the volume keys do not change the call volume (§8). Mobile data, SMS and VoLTE untested; VoWiFi would need the modem's IWLAN path, which nothing on Linux drives. Restarting the modem resets the phone (IPA) |
+| Battery level | ✅ | SM5602 fuel gauge (patch 0005): Android configured it, the driver loads the battery model only if the gauge lost it. `voltage_ocv` read wrong before r32 (used the voltage format); charging doesn't use it |
 | Charging | ✅ | SGM41542 via `bq256xx` (patch 0006) with Motorola's policy: temperature zones, full and recharge, input limit by adapter type (SGM7220 via tusb320, patch 0014), detected before USB starts (patch 0037); only under supervision (§3). At most 1 A, 5 V only. Open tests: §8 |
 | Watchdog | ✅ | the stock kernel's driver (patch 0036); a deliberate CPU hang reset the phone; kept in deep sleep |
 | Audio: speaker + earpiece | ✅ | AW88261 amps on primary MI2S (patches 0010, 0011, §3); UCM in device-motorola-hawao: Speaker = both amps (stereo), Earpiece = top amp only |
@@ -413,7 +450,7 @@ output.
 | Audio: mics | 🟡 | bottom + top mic work (patch 0019, stock TX port map), in the UCM; the headset mic is detected but records silence |
 | Vibrator | ✅ | `gpio-vibrator` on gpio25 (stock 2.6 V motor supply); feedbackd uses it |
 | Flashlight | ✅ | OCP81373 (LM3644 layout) on bit-banged CCI1 (i2c-gpio, gpio29/30), new torch driver (patch 0021), `white:torch` up to ~200 mA; Phosh toggle works |
-| Suspend (deep) | ⚠️ | suspend/resume works, RTC + power key wake via the MPM (patches 0022–0027); USB, BT and audio survive. The SoC never reaches XO shutdown/VDD min yet (`qcom_stats` vlow/vmin = 0). The ADSP sleeps once hexagonrpcd serves the sensor config (§3, Sensors), but APSS never votes XO off even in suspend (`XO shutdown count` 0); MPSS state unknown. Sleep used to crash the ADSP (sensors, sound card): fixed by patch 0034. Connecting the cable during sleep could hang the USB glue: patch 0035 |
+| Suspend (deep) | ⚠️ | suspend/resume works, RTC + power key wake via the MPM (patches 0022–0027); USB and audio survive, Bluetooth and the modem: see §8. The SoC never reaches XO shutdown/VDD min yet (`qcom_stats` vlow/vmin = 0). The ADSP sleeps once hexagonrpcd serves the sensor config (§3, Sensors), but APSS never votes XO off even in suspend (`XO shutdown count` 0); MPSS state unknown. Sleep used to crash the ADSP (sensors, sound card): fixed by patch 0034. Connecting the cable during sleep could hang the USB glue: patch 0035 |
 | USB host / OTG | ❌ | peripheral mode forced |
 | NFC | ❌ | Samsung sec-nfc (N5) on I²C |
 | Waydroid | ✅ | kernel r24: binder, PSI, NAT, Android policy routing (`pmb:kconfigcheck-waydroid`); Android boots, renders on the GPU (Mesa) and has internet; `waydroid` installed by hand ([INSTALL.md §7](INSTALL.md#7-optional-waydroid)) |
@@ -423,10 +460,11 @@ output.
 ## 8. Still to test
 
 What was only simulated, only built, or not seen on the phone yet. Last
-tested kernel: 7.2.1 #80 (the package's r29 sources).
+tested kernel: 7.2.1 #32, the package r31 (the calls ran on #84: the same
+sources plus test-only prints). r32 is built only.
 
-Charging, tested on the phone with kernels #76 to #80 and with #32 (the
-package r31 of the calls-wip branch, which has the same charging patches):
+Charging, tested on the phone with kernels #76 to #80 and with #32 (package
+r31; r32 only fixes the gauge's `voltage_ocv`):
 
 * PC (SDP, 500 mA): 94 → 100 % (#76) and 95 → 100 % (#32), stopped at 100 %
   below 243 mA (209 mA), 4.456 V at most;
@@ -457,17 +495,67 @@ Not yet:
 
 Calls and modem (needs the SIM in):
 
-* call audio: install `q6voiced`, add the UCM routes ("PRI_MI2S_RX Voice
-  Mixer VoiceMMode1", "VoiceMMode1 Capture Mixer TX_CODEC_DMA_TX_3" and the
-  RX_CODEC_DMA_RX_0 ones for headphones), then both directions on earpiece,
-  speaker and headphones, mute, volume, and a call over sleep. The DSP
-  accepts the setup without a SIM; no call was made with it;
-* incoming calls, SMS, mobile data, VoLTE (81voltd); restarting the modem
-  resets the phone (IPA).
+Tested on #84 with the call profile and the callaudiod fork installed by
+hand, by the user, who reports that everything tried works: three calls (two
+outgoing on 3G, 8 s and 5 s; one incoming on 2G, 72 s), earpiece and
+loudspeaker, switching between them, mute and unmute. The phone's log agrees:
+each button set the controls it should, without a kernel error. With #82 and
+the routes set by hand, earlier calls on the earpiece worked both ways. Not
+yet:
 
-Packages: r29 of linux-motorola-hawao and r16 of device-motorola-hawao have
-not been built with pmbootstrap and installed as packages; the crash settings
-(sysctl, `panic=5`) are untested until then.
+* the loudspeaker switched while muted, during a call (tried without one, the
+  DSP and the controls stayed muted);
+* a long call; a call held, or a second one; a call over sleep;
+* headphones in a call: left out of the profile until their call volume has
+  been tried, the call stays on the earpiece; a Bluetooth headset;
+* the volume keys: the call volume is fixed (earpiece -22.5 dB, loudspeaker
+  -15 dB, bottom amp only; stock plays loudspeaker calls on both);
+* echo: there is no echo canceller, its stock topology isn't set up;
+* the call screen doesn't show a mute or loudspeaker switch that failed, it
+  only logs it;
+* emergency calls: never tried, and not to be tried;
+* after a call in weak signal the modem was searching for minutes;
+* PulseAudio lost its socket once after a boot (running, but `pactl` was
+  refused), restarting it helped; cause unknown;
+* SMS, mobile data, VoLTE (81voltd); restarting the modem resets the phone
+  (IPA).
+
+Packages: r31 of linux-motorola-hawao, r19 of device-motorola-hawao and r1 of
+callaudiod were built with pmbootstrap and installed with `pmbootstrap
+sideload`, with all subpackages named. After the reboot: kernel #32 from the
+package, q6voiced started at boot, the crash settings active (`panic=5`),
+callaudiod r1 running. Not yet with the packages: a call (the calls above ran
+on #84, the same sources, installed by hand). r32 has not been built yet.
+
+Sleep, with the SIM registered (weak signal, RSRP about -120 dBm) and WiFi
+connected, through elogind, RTC wake (#81 and #82):
+
+* 15 of 15 sleeps succeeded, Bluetooth up after each. Bluetooth broke once on
+  #80 ("irq 127: nobody cared" in its UART while the port was being
+  suspended; then -110 on every sleep); patch 0038 makes the handler as the
+  vendor's. The bug depends on timing, so this doesn't prove that it is gone;
+* ModemManager must run with `--test-quick-suspend-resume`. Without it the
+  modem was gone from ModemManager after the first sleep, until a restart.
+  pmOS sets it in /etc/conf.d/modemmanager, but NetworkManager started
+  ModemManager over D-Bus, without options, before its OpenRC service ran
+  (it waits for msm-modem-uim-selection). /etc/conf.d/networkmanager
+  (`rc_after`) fixes the order: checked on one boot;
+* self-wakes, with the kernel printing the interrupt and the QMI header:
+  one sleep ended at once on the ADSP's sensor service (400, message 0x0022,
+  every 80 ms). libssc asks for all sensors with delivery "wakeup"
+  (`SSC_SUSPEND_MODE_WAKEUP`, hardcoded in ssc_client_send()), so a sensor
+  that is in use wakes the phone; normally none is with the screen off. One
+  ended after 27 s on a request of the modem to rmtfs (14, message 3,
+  probably RW_IOVEC, its storage), one earlier (12 s, #81) on the modem's
+  GLINK interrupt, message not recorded;
+* open: the modem lost LTE in two of the sleeps and stayed in "searching",
+  once for about 3 minutes, once for at least 13: only a forbidden 3G network
+  of another operator is found ("registration-denied"). It also happened
+  right after boot and PIN, before any sleep, and toggling something on the
+  phone brought LTE back, so it may be the weak signal. Next: leave the
+  phone awake in the same place and see if it drops LTE as well;
+* not done: a libssc that doesn't let the accelerometer wake the phone (as
+  stock: delivery without wakeup, except proximity).
 
 Other: headset mic (records silence), SD card, Bluetooth pairing and audio,
 gyro, SoC power collapse in suspend. Not started: cameras, fingerprint, NFC,

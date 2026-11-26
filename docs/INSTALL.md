@@ -60,8 +60,10 @@ tools/setup-pmaports.sh $P                    # device + kernel packages, temp f
 ```
 
 `setup-pmaports.sh` copies `device-motorola-hawao` and `linux-motorola-hawao`
-into `$P/device/testing/`. It also copies two patched upstream packages,
-`logbookd` and `gmobile`, into `$P/temp/` until their fixes land upstream.
+into `$P/device/testing/`. It also copies three patched upstream packages into
+`$P/temp/`: `logbookd` and `gmobile`, until their fixes land upstream, and
+`callaudiod`, without which the loudspeaker and mute buttons don't work in
+calls.
 
 If pmbootstrap complains that it can't find the pmaports directory, add
 `--aports $P` to every `pmbootstrap` command below.
@@ -93,11 +95,13 @@ pmbootstrap config boot_size 512
 pmbootstrap build linux-motorola-hawao
 pmbootstrap build firmware-motorola-hawao
 pmbootstrap build device-motorola-hawao
+pmbootstrap build --arch aarch64 callaudiod
 ```
 
-The kernel takes a while. pmbootstrap asks for your sudo password for its
-chroots. `pmbootstrap kconfig check linux-motorola-hawao` should report no
-problems: the default options (including `DM_CRYPT` for encryption) and the
+`--arch aarch64` is needed for `callaudiod`: pmbootstrap would build it for the
+PC otherwise. The kernel takes a while. pmbootstrap asks for your sudo password
+for its chroots. `pmbootstrap kconfig check linux-motorola-hawao` should report
+no problems: the default options (including `DM_CRYPT` for encryption) and the
 Waydroid options.
 
 ## 5. Install and flash
@@ -164,7 +168,11 @@ there.
 - The first boot resizes the rootfs to fill userdata, so give it a minute.
 - **SIM:** put it in slot 1. `msm-modem-uim-selection` opens the SIM session
   at boot, and Phosh then asks for the PIN. Registration can take a few
-  minutes indoors.
+  minutes indoors. `hawao-modem-rfs` lets the modem read its SIM-lock data
+  from `persist`, which is mounted read-only and never written
+  ([PORTING.md §3](PORTING.md#3-mainline-dts-fixes-needed-for-this-phone)).
+- **Calls:** choose Earpiece as the sound output first. Work in progress:
+  the other side was heard, the microphone is untested.
 - **USB networking:** `ssh <user>@172.16.42.1` over the USB cable.
 - If slot A fails to boot several times, the phone can fall back to EDL or
   LineageOS recovery. Hold **Vol-Down + Power** to get back to fastboot.
@@ -187,7 +195,7 @@ Then open Waydroid from the Phosh app grid.
 ## 8. What works
 
 See the status table in [PORTING.md §7](PORTING.md#7-hardware-status).
-Calls connect but have no audio yet.
+Call audio is work in progress (PORTING.md §8).
 
 ## 9. Back to Android
 

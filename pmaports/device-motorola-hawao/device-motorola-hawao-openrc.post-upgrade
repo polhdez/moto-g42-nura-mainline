@@ -3,9 +3,14 @@
 # firmware runs on the modem DSP, so WiFi needs this. tqftpserv is enabled
 # by soc-qcom-openrc.
 rc-update add rmtfs default
+# Gives the modem its own files (SIM-lock data) from persist, read-only.
+# Without it the SIM stays in check-personalization-state after the PIN.
+rc-update add hawao-modem-rfs boot
 # Opens the SIM's provisioning session (the stock RIL does this); without
 # it ModemManager sees no SIM and Phosh hides the modem.
 rc-update add msm-modem-uim-selection default
+# Call audio
+rc-update add q6voiced default
 # Serves the sensor registry to the ADSP sensor core. Without it the SSC
 # never finishes starting and the ADSP never sleeps.
 rc-update add hexagonrpcd-adsp-sensorspd default

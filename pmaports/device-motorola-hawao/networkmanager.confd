@@ -1,0 +1,4 @@
+# NetworkManager starts ModemManager over D-Bus when it doesn't run yet, and
+# that start ignores modemmanager_opts (--test-quick-suspend-resume): the
+# modem is then lost after the first suspend.
+rc_after="modemmanager"
