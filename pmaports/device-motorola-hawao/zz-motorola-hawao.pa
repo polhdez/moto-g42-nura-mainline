@@ -1,0 +1,9 @@
+# Moto G42 (hawao): the built-in card's sinks and sources are created again
+# whenever its profile changes, which callaudiod does for every call.
+# module-switch-on-connect (postmarketos.pa) made the last of them the policy
+# default, which wins over headphones plugged in later. It still switches to
+# Bluetooth and USB audio.
+.nofail
+unload-module module-switch-on-connect
+.fail
+load-module module-switch-on-connect blacklist="^alsa_(output|input)[.]platform-sound[.]"

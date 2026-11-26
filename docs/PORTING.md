@@ -310,10 +310,38 @@ the phone boot-loops (and after a few loops lands in Qualcomm EDL, see §6).
   pins here. Stock `msm-mbhc-hphl-swh = 1` / `gnd-swh = 1` match the
   mainline defaults (no `*-normally-closed` properties). Headphones run on
   MultiMedia2 (`hw:0,1`) via RX_CODEC_DMA_RX_0, with the shared wcd937x
-  and rx-macro UCM sequences. Don't add `JackHWMute "Speaker"`: PulseAudio
-  then falls back to the Earpiece profile while headphones are in, and
-  keeps it after unplugging. LPI gpio16 also can't drive high, so
-  it is probably another TLMM-owned eGPIO.
+  and rx-macro UCM sequences. LPI gpio16 also can't drive high, so it is
+  probably another TLMM-owned eGPIO.
+  *Switching to them* (PulseAudio 17 makes each UCM device a sink of its
+  own, one profile per combination):
+  * the HiFi verb has no Earpiece device: as on stock, the earpiece only
+    plays calls. With one, PulseAudio remembered an earpiece profile per
+    port, and it came back at boot and on every plug or unplug, with media
+    on the earpiece;
+  * every call switches profiles, which creates the card's sinks again.
+    postmarketOS loads `module-switch-on-connect`, which made the last new
+    sink (the speaker) the policy default, ahead of headphones plugged in
+    later. `zz-motorola-hawao.pa` (device-motorola-hawao-phosh) keeps the
+    module away from the built-in card; it still switches to Bluetooth and
+    USB audio;
+  * callaudiod made the card's first sink the configured default, at start
+    and after every call; the fork leaves that to PulseAudio (its patch
+    0002);
+  * no `JackHWMute`: PulseAudio follows the jack by itself.
+
+  *Noticing the plug* (open): the codec reports it with an interrupt over
+  SoundWire. Since kernel r22 (patch 0026) both buses stop their clock
+  when idle, and then the codec has to wake the TX bus first, through
+  swr0's wake interrupt (GIC SPI 79). That never fires, so plugs and
+  unplugs go unnoticed until something else wakes the bus. Stock arms the
+  wake-up by setting bit 0 of TCSR 0x3ca04c (`qcom,chip-wakeup-reg` of
+  `va_swr_clk_data_pinctrl`) whenever the TX SoundWire clock is off, and
+  clears it while the clock runs (bolero `tx-macro.c`/`va-macro.c`,
+  `msm_cdc_pinctrl_set_wakeup_capable()`). Not ported yet. Until then,
+  keeping both buses awake brings the jack back, at some cost in battery
+  (as root, until reboot):
+  `echo on > /sys/bus/platform/devices/a740000.soundwire/power/control`,
+  and the same for `a610000.soundwire`.
 - **Sensors: the ADSP sensor core (SSC), no kernel changes.** The
   accelerometer/gyro (BMI3x0 or ICM-4x6xA), magnetometer (MMC56x3x or
   QMC6308) and proximity/light (MN78xxx) hang off the ADSP, not Linux I2C.
@@ -360,7 +388,7 @@ the phone boot-loops (and after a few loops lands in Qualcomm EDL, see §6).
 README.md                         quick start
 docs/PORTING.md                   this document
 pmaports/linux-motorola-hawao/    kernel APKBUILD, patches, config
-pmaports/device-motorola-hawao/   deviceinfo, kernel-cmdline.conf, dtbo.dts/.img, UCM
+pmaports/device-motorola-hawao/   deviceinfo, kernel-cmdline.conf, dtbo.dts/.img, UCM, PulseAudio
 pmaports/temp/                    patched upstream packages (callaudiod, gmobile, logbookd)
 kernel/sm6225-motorola-hawao.dts  the device tree (also inside patch 0002)
 kernel/patches/                   patches against sm6225-mainline linux-v.7.2.1 @ f5a976a8
@@ -447,8 +475,8 @@ output.
 | Battery level | ✅ | SM5602 fuel gauge (patch 0005): Android configured it, the driver loads the battery model only if the gauge lost it. `voltage_ocv` read wrong before r32 (used the voltage format); charging doesn't use it |
 | Charging | ✅ | SGM41542 via `bq256xx` (patch 0006) with Motorola's policy: temperature zones, full and recharge, input limit by adapter type (SGM7220 via tusb320, patch 0014), detected before USB starts (patch 0037); only under supervision (§3). At most 1 A, 5 V only. Open tests: §8 |
 | Watchdog | ✅ | the stock kernel's driver (patch 0036); a deliberate CPU hang reset the phone; kept in deep sleep |
-| Audio: speaker + earpiece | ✅ | AW88261 amps on primary MI2S (patches 0010, 0011, §3); UCM in device-motorola-hawao: Speaker = both amps (stereo), Earpiece = top amp only |
-| Audio: headphone jack | ✅ | WCD9370 on SoundWire behind the RX macro, jack detection works, PulseAudio switches automatically |
+| Audio: speaker + earpiece | ✅ | AW88261 amps on primary MI2S (patches 0010, 0011, §3); UCM in device-motorola-hawao: Speaker = both amps (stereo); the earpiece (top amp only) plays calls only, as stock |
+| Audio: headphone jack | 🟡 | WCD9370 on SoundWire behind the RX macro; PulseAudio switches automatically (also after calls since device r20 / callaudiod r2). Since kernel r22 plugs go unnoticed while the audio buses are idle: the stock wake-up isn't ported yet (§3) |
 | Audio: mics | 🟡 | bottom + top mic work (patch 0019, stock TX port map), in the UCM; the headset mic is detected but records silence |
 | Vibrator | ✅ | `gpio-vibrator` on gpio25 (stock 2.6 V motor supply); feedbackd uses it |
 | Flashlight | ✅ | OCP81373 (LM3644 layout) on bit-banged CCI1 (i2c-gpio, gpio29/30), new torch driver (patch 0021), `white:torch` up to ~200 mA; Phosh toggle works |
@@ -509,7 +537,9 @@ yet:
   DSP and the controls stayed muted);
 * a long call; a call held, or a second one; a call over sleep;
 * headphones in a call: left out of the profile until their call volume has
-  been tried, the call stays on the earpiece; a Bluetooth headset;
+  been tried, the call stays on the earpiece; a Bluetooth headset. Plugged
+  in during a call, PulseAudio would probably switch the card to a HiFi
+  profile for them, which silences the call (not tried);
 * the volume keys: the call volume is fixed (earpiece -22.5 dB, loudspeaker
   -15 dB, bottom amp only; stock plays loudspeaker calls on both);
 * echo: there is no echo canceller, its stock topology isn't set up;

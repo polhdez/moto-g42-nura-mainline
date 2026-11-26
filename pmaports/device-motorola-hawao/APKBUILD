@@ -3,7 +3,7 @@ maintainer=""
 pkgname=device-motorola-hawao
 pkgdesc="Motorola Moto G42"
 pkgver=1
-pkgrel=19
+pkgrel=20
 url="https://postmarketos.org"
 license="MIT"
 arch="aarch64"
@@ -39,6 +39,7 @@ source="
 	dtbo.dts
 	dtbo.img
 	phoc.ini
+	zz-motorola-hawao.pa
 	90-motorola-hawao-modem.rules
 	ucm/hawao.conf
 	ucm/HiFi.conf
@@ -101,8 +102,11 @@ phosh() {
 	pkgdesc="Phosh configuration for the Moto G42"
 	install_if="$pkgname=$pkgver-r$pkgrel phosh"
 	# The call screen's mute button doesn't mute calls without it
-	depends="callaudiod-voice-mute"
+	depends="callaudiod-voice-mute>=2"
 	install -Dm644 "$srcdir"/phoc.ini "$subpkgdir"/etc/phosh/phoc.ini
+	# Headphones after a call: see the file
+	install -Dm644 "$srcdir"/zz-motorola-hawao.pa \
+		"$subpkgdir"/etc/pulse/default.pa.d/zz-motorola-hawao.pa
 }
 
 openrc() {
@@ -128,9 +132,10 @@ sha512sums="
 20de0b0a78a3cebce2f16fe33283a4ad2526ba0b14dd52c7926f2f079e829f2ad3e8964dcb7acc77e93fdf4cbfa287486b06b7651c3830ca82c577931c5b3ee8  dtbo.dts
 d1e9159da4f6d6279a3ca7481eb7905f2df9354973855cc9d3bbccdfbdd511189e6f612dd5d194e798176961ed71ad47905eca60c768cac8721eef69ca14c153  dtbo.img
 1e88ff76baaa19fb197652af09943456c1acc0bb491059d7297e2a1bca105512118153da7c1a984365fe63ff99bbd3e385aaa9746effe09e64cff5e7b503bba5  phoc.ini
+0ebfa1329f2bf27a5ebe9fa7d7f4f20621ab0e457937fbdbda09cace535f8e5c2f26445f8a6f532631d4321be61758693af2245517f3f78207219e18fb6ff2d4  zz-motorola-hawao.pa
 aca3b316d040a51b946397fc5a95df654cfde71886d4b54c9a81b802d0ae1b9da927d3c0839693b4246c3855f483bd60bf0f2e21517e834ad2fbd3af4c175ebd  90-motorola-hawao-modem.rules
 b263db02a8e79db58ca6eaab1cd7e1b59261d34ff8deab40ad0b7a92f563d57cc00c6ace802e38eb2f0300874adb13112a1bf297f9a512bf19caee598bf5ca89  hawao.conf
-b52ca1b0331b1e58d167c72d0d1934800a204c3c8e7b1f80e8b71b8508761edce08b4e15ae35154e42d12ad19386a7bbf8d513bdabc74915a1aa1efabd3f6abe  HiFi.conf
+6c5d7936db4bf518ae106b5ee9df6333280619ef1e0571f23ac3d663802d9bc5f79b0c4fc1ffa370d19eeceaf3f231bb2988ed6e39ca8a297ecde5e975ce5389  HiFi.conf
 00a5b9c8988553b90058c17b757f86b914b03481ee270db7a9dad4d11abeaf690c1c44ca0068860ebb350306b003599d7771af5e30cf7db5477a2676ad4a29a1  VoiceCall.conf
 57a03600d52d273554f5823b39b6b1c9cdb5db966ee1fa141e0a7db49ab0393416ef5a74ee55721d7a1761fccf5aacfca2daaffbb4f3f1ccb5d3fdc419e4b896  81-libssc-motorola-hawao.rules
 32aea0eaaf3a4229c677bdf901e2187f9d0f514365d1620232ff8df36449df14d01a6f3f4e21c85a2950ecc476c31d2d34d1b95efcd9a277764b22292dd3a0ef  hexagonrpcd-adsp-sensorspd.conf

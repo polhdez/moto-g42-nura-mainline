@@ -1,0 +1,50 @@
+From: postmarketOS hawao port
+Subject: [PATCH] Leave the default sink to PulseAudio with per-output profiles
+
+callaudiod made the card's first sink the configured default, at start and
+whenever a sink appeared. With a profile per output (PulseAudio 17) the
+outputs are separate sinks, and the first one is whichever was created
+first, again after every call. A configured default that is available wins
+over priorities, so plugged-in headphones were not used. On such cards
+(voice profiles with and without the speaker) the default sink and source
+are now left to PulseAudio.
+---
+--- a/src/cad-pulse.c
++++ b/src/cad-pulse.c
+@@ -284,9 +284,12 @@
+     if (self->source_id < 0 || self->source_id != info->index)
+         return;
+ 
+-    op = pa_context_set_default_source(ctx, info->name, NULL, NULL);
+-    if (op)
+-        pa_operation_unref(op);
++    /* See init_sink_info() */
++    if (!self->has_speaker_profile) {
++        op = pa_context_set_default_source(ctx, info->name, NULL, NULL);
++        if (op)
++            pa_operation_unref(op);
++    }
+ 
+     if (self->in_call && self->mic_state != CALL_AUDIO_MIC_UNKNOWN) {
+         /*
+@@ -474,9 +477,17 @@
+     if (self->sink_id < 0 || self->sink_id != info->index)
+         return;
+ 
+-    op = pa_context_set_default_sink(ctx, info->name, NULL, NULL);
+-    if (op)
+-        pa_operation_unref(op);
++    /*
++     * With a profile per output, each output is a sink of its own and this
++     * is just the first one that appeared (again after every call). Made the
++     * default, it would win over the headphones when they are plugged in:
++     * leave the choice to PulseAudio's priorities and jack detection.
++     */
++    if (!self->has_speaker_profile) {
++        op = pa_context_set_default_sink(ctx, info->name, NULL, NULL);
++        if (op)
++            pa_operation_unref(op);
++    }
+ 
+     if (self->speaker_state == CALL_AUDIO_SPEAKER_UNKNOWN) {
+         self->speaker_state = CALL_AUDIO_SPEAKER_OFF;

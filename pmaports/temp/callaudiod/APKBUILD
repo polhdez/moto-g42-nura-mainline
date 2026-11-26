@@ -1,12 +1,13 @@
 # Forked from Alpine community/callaudiod: the loudspeaker button switches
-# voice call profiles, the mute button mutes the call itself (q6voice). Kept
+# voice call profiles, the mute button mutes the call itself (q6voice), and
+# the default sink is left to PulseAudio on such cards (headphones). Kept
 # local (AI-written, not sent upstream); rebase onto each new Alpine
 # callaudiod version, keeping pkgrel above Alpine's.
 # Contributor: TimotheeLF <timotheel-f@protonmail.com>
 # Maintainer: TimotheeLF <timotheel-f@protonmail.com>
 pkgname=callaudiod
 pkgver=0.1.99
-pkgrel=1
+pkgrel=2
 pkgdesc="Call audio routing daemon"
 url="https://gitlab.com/mobian1/callaudiod"
 arch="all"
@@ -19,11 +20,13 @@ subpackages="
 	"
 source="https://gitlab.com/mobian1/callaudiod/-/archive/$pkgver/callaudiod-$pkgver.tar.gz
 	0001-Voice-call-profiles-and-the-call-s-own-mute.patch
+	0002-Leave-the-default-sink-to-PulseAudio-with-per-output-profiles.patch
 	"
 # For packages that need the mute button to work in calls: an update to
-# Alpine's callaudiod would drop that unnoticed. (The subpackages don't
-# inherit this; pmbootstrap doesn't see it inside package().)
-provides="callaudiod-voice-mute=1"
+# Alpine's callaudiod would drop that unnoticed. 2: also leaves the default
+# sink to PulseAudio. (The subpackages don't inherit this; pmbootstrap
+# doesn't see it inside package().)
+provides="callaudiod-voice-mute=2"
 
 build() {
 	abuild-meson -Db_lto=true . output
@@ -50,4 +53,5 @@ callaudiocli() {
 sha512sums="
 8243189cae4ea2d37f7773eaaf1f66b80357ca2803adcaed3eb57f57fce80c13e0667f1be7bac00256318f2cc2f790c388f1d56496d22f34377c4d6a0b43e5c0  callaudiod-0.1.99.tar.gz
 1eca0c651b90eba731db11e3cccfaf72309172a2d51ea9f703e90b6fad375e6982940f10a8424dd62a6f9f52147664b456af2cae5ef554961c713f3fb32da535  0001-Voice-call-profiles-and-the-call-s-own-mute.patch
+f844619b0894bfd25358b4cf8f95e93fb060b116953fc770e84ec1d397171629227da3ea70c046f31a5573616634834bc8ffdcd6eba5762e083f6cd38b74c8be  0002-Leave-the-default-sink-to-PulseAudio-with-per-output-profiles.patch
 "
