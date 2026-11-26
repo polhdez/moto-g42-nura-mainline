@@ -147,8 +147,10 @@ the phone boot-loops (and after a few loops lands in Qualcomm EDL, see §6).
   - drops the driver's capacity-less "battery" supply, which made UPower
     show half the real level.
 
-  The limits are 1.0 A and 4.45 V. Stock uses up to 4 A, with its thermal
-  daemon lowering that by the phone's temperature; there is none here yet.
+  The limits are 1.0 A and 4.45 V. Stock uses up to 4 A, lowered in steps by
+  the phone's temperature; that isn't ported yet, so the battery current
+  stays at 1 A on purpose (§8, "Charging, to do"). The input limit is
+  stock's: 2 A from a wall charger.
 * **Charging is Motorola's policy (patches 0002, 0005, 0006, 0014, 0037).** The
   charger driver contains the policy functions of `mmi_charger.c` and
   `mmi_discrete_charger_core.c` (temperature zones, steps, full and
@@ -469,5 +471,18 @@ not been built with pmbootstrap and installed as packages; the crash settings
 
 Other: headset mic (records silence), SD card, Bluetooth pairing and audio,
 gyro, SoC power collapse in suspend. Not started: cameras, fingerprint, NFC,
-USB host. Charging, not ported: thermal mitigation, currents above 1 A,
-9 V fast charging.
+USB host.
+
+Charging, to do (until then it stays as it is: at most 1 A into the battery,
+5 V only, which is the safe side):
+
+* thermal limiting as stock: the charger's cooling levels
+  (`mmi,thermal-mitigation`: 3.5, 3.0, 2.8, 2.5, 2.0, 1.5, 1.2, 0.9, 0.6 and
+  0.3 A) and the rules that pick one from the phone's temperatures, probably in
+  Android's thermal configuration on the vendor partition (to be read from
+  the vendor backup first);
+* after that, stock's battery current: up to 4 A (`mmi,max-fcc-ma`). On a
+  5 V 2 A charger that is about 2 A, limited by the 10 W input, so roughly
+  twice as fast below 85 %; above that the 4.45 V limit keeps the current
+  under 1 A anyway;
+* then 9 V fast charging (QC, `mmi,hvdcp-power-max`, 18 W).
