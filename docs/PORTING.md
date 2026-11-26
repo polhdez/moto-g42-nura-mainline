@@ -366,6 +366,7 @@ kernel/sm6225-motorola-hawao.dts  the device tree (also inside patch 0002)
 kernel/patches/                   patches against sm6225-mainline linux-v.7.2.1 @ f5a976a8
 tools/setup-pmaports.sh           copy the packages into a pmaports checkout
 tools/build-nura.sh               build + install + export with pmbootstrap
+tools/update-phone.sh             build the packages and sideload them onto the running phone
 tools/flash-slot-a.sh             flash slot A (optionally rootfs to userdata)
 tools/debug-initramfs/            RAM-only busybox system with USB NCM + telnet
 tools/telnet-run.py               run a command on the debug system from the host
@@ -388,6 +389,7 @@ pmbootstrap init                   # device: motorola-hawao
 pmbootstrap config service_manager openrc
 pmbootstrap config boot_size 512
 tools/nura-install.sh              # build, install, flash; wipes userdata
+tools/update-phone.sh              # later: update the running phone, no wipe
 ```
 
 The port uses **OpenRC** (`pmbootstrap config service_manager openrc`).

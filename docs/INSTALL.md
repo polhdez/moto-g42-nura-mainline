@@ -171,11 +171,29 @@ there.
   minutes indoors. `hawao-modem-rfs` lets the modem read its SIM-lock data
   from `persist`, which is mounted read-only and never written
   ([PORTING.md §3](PORTING.md#3-mainline-dts-fixes-needed-for-this-phone)).
-- **Calls:** choose Earpiece as the sound output first. Work in progress:
-  the other side was heard, the microphone is untested.
+- **Calls** work on 3G and 2G: earpiece, the loudspeaker button and the mute
+  button. Headphones aren't used for calls yet, and the volume keys don't
+  change the call volume.
 - **USB networking:** `ssh <user>@172.16.42.1` over the USB cable.
 - If slot A fails to boot several times, the phone can fall back to EDL or
   LineageOS recovery. Hold **Vol-Down + Power** to get back to fastboot.
+
+### Updating later
+
+With the phone running and on USB (or `--host <its WiFi address>`):
+
+```sh
+git pull                    # or your own changes
+tools/update-phone.sh       # build, then install on the phone; nothing is wiped
+```
+
+It copies the packages into pmaports, builds them, and lists the ones whose
+version differs from the phone's. After you confirm, it installs them with
+`pmbootstrap sideload`, each with its installed subpackages. A new kernel
+writes itself to the running slot: the script saves the old boot images in
+`.cache/boot-backups/` first, reads the flash back, and prints the fastboot
+commands to go back. It asks before rebooting. `--dry-run` only shows the
+list.
 
 ## 7. Optional: Waydroid
 

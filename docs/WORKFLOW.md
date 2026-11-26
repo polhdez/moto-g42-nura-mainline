@@ -43,7 +43,8 @@ the code, then run `tools/dev/kdev.sh --fastboot`.
 When a change works, port it into `kernel/patches/` and the packages:
 `git -C $KDIR diff > kernel/patches/0002-...patch`, copy it to
 `pmaports/linux-motorola-hawao/`, update the checksums with
-`pmbootstrap checksum linux-motorola-hawao`, and commit.
+`pmbootstrap checksum linux-motorola-hawao`, and commit. Then
+`tools/update-phone.sh` builds the package and installs it on the phone.
 
 ## 2. Finding what to write
 
