@@ -2,7 +2,7 @@
 # Kernel for the Motorola Moto G42 (hawao), based on the sm6225-mainline fork
 pkgname=linux-motorola-hawao
 pkgver=7.2.1
-pkgrel=32
+pkgrel=33
 pkgdesc="Motorola Moto G42 mainline kernel (sm6225-mainline fork)"
 arch="aarch64"
 _carch="arm64"
@@ -66,6 +66,7 @@ source="
 	0038-serial-qcom-geni-handle-interrupts-until-the-port-is-shut-down.patch
 	0039-ASoC-qdsp6-q6voice-add-mute-controls.patch
 	0040-soc-qcom-pd-mapper-the-SM6225-modem-serves-tms-pdr_enabled.patch
+	0041-ASoC-codecs-lpass-tx-macro-arm-the-SoundWire-wake-up-as-downstream.patch
 	$_config
 	"
 builddir="$srcdir/$_repository-$_commit"
@@ -137,5 +138,6 @@ c8c36b6653d4dfb0bdee89bba6ed135a0c23383202128b7a37a061af0d98fc4764ea1473f292a2c3
 768fd47ad09708c1f42270093ec791d7ec62c131ee2ec01c90f2c5fa9762a7d72e0fdb7e41b4b671d36db57ff5c0286570492bb83fcc418a6a6bdf31e69cb8a8  0038-serial-qcom-geni-handle-interrupts-until-the-port-is-shut-down.patch
 c91751f00f8929ead1748d609f0c426e37b5170bfa1826422f290e46c6673c524ab2215e20ff4a6f83b5590f5be1613438408cfc68556a8c67c4b36c3c87b894  0039-ASoC-qdsp6-q6voice-add-mute-controls.patch
 6c8b30d5a2976512256a49cfe23c8bf9e80c299dac0164a792d38bb94fd7d82800fcfa6fb4855fc6690adb57bd2051c5f943af80b396d5aa074f8d61447c13a8  0040-soc-qcom-pd-mapper-the-SM6225-modem-serves-tms-pdr_enabled.patch
+5f9280bb962c0613059a9e8f764d1bebe0d0e956bcd99999d154a84b71566558493717453eb02b6155fc88c6cbc89f411ec27c559d9a894e38067060b3a2d002  0041-ASoC-codecs-lpass-tx-macro-arm-the-SoundWire-wake-up-as-downstream.patch
 2939a95fb44f8a214bc5954c582013a6d4f2c6ffa64e45ae7934283a8ccc4a50a9150e362111795d811cd4bd13a2e42dce42758e089939ba7ea4764348d18148  config-motorola-hawao.aarch64
 "

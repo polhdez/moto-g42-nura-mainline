@@ -1,0 +1,153 @@
+From: postmarketOS hawao port
+Subject: [PATCH] ASoC: codecs: lpass-tx-macro: arm the SoundWire wake-up as downstream
+
+Since the SoundWire buses runtime-suspend (patch 0026), headphone plugs
+went unnoticed: the WCD9370 reports the jack with an interrupt over
+SoundWire, and while swr0 is clock-stopped it has to wake it through the
+master's wake interrupt (GIC SPI 79), which never fired.
+
+The downstream kernel arms that wake-up with a TCSR bit
+(va_swr_clk_data_pinctrl qcom,chip-wakeup-reg = <0x3ca04c>, maskbit 0,
+default 1). bolero tx-macro.c/va-macro.c clear it before the SoundWire
+clock is turned on and set it again once it is off
+(msm_cdc_pinctrl_set_wakeup_capable()). Do the same in the TX macro's
+SoundWire clock gate, which swr0 uses, with the register given by a new
+qcom,swr-wakeup-tcsr property.
+---
+diff --git a/Documentation/devicetree/bindings/sound/qcom,lpass-tx-macro.yaml b/Documentation/devicetree/bindings/sound/qcom,lpass-tx-macro.yaml
+--- a/Documentation/devicetree/bindings/sound/qcom,lpass-tx-macro.yaml
++++ b/Documentation/devicetree/bindings/sound/qcom,lpass-tx-macro.yaml
+@@ -60,6 +60,18 @@
+     description: dmic sample rate
+     $ref: /schemas/types.yaml#/definitions/uint32
+ 
++  qcom,swr-wakeup-tcsr:
++    description:
++      TCSR register and bit that must be set while the SoundWire clock is
++      off, so that a slave's wake request reaches the SoundWire master's
++      wake interrupt.
++    $ref: /schemas/types.yaml#/definitions/phandle-array
++    items:
++      - items:
++          - description: phandle to the TCSR syscon
++          - description: register offset
++          - description: bit number
++
+ required:
+   - compatible
+   - reg
+diff --git a/sound/soc/codecs/lpass-tx-macro.c b/sound/soc/codecs/lpass-tx-macro.c
+--- a/sound/soc/codecs/lpass-tx-macro.c
++++ b/sound/soc/codecs/lpass-tx-macro.c
+@@ -5,6 +5,7 @@
+ #include <linux/init.h>
+ #include <linux/clk.h>
+ #include <linux/io.h>
++#include <linux/mfd/syscon.h>
+ #include <linux/platform_device.h>
+ #include <linux/pm_runtime.h>
+ #include <linux/regmap.h>
+@@ -279,6 +280,10 @@
+ 	struct clk *dcodec;
+ 	struct clk *fsgen;
+ 	struct clk_hw hw;
++	/* qcom,swr-wakeup-tcsr: lets the codec wake the stopped SoundWire bus */
++	struct regmap *swr_wake;
++	unsigned int swr_wake_reg;
++	unsigned int swr_wake_mask;
+ 	bool dec_active[NUM_DECIMATORS];
+ 	int tx_mclk_users;
+ 	bool bcs_enable;
+@@ -2143,15 +2148,34 @@
+ 	return 0;
+ }
+ 
++/*
++ * As the downstream kernel (bolero tx-macro.c/va-macro.c calling
++ * msm_cdc_pinctrl_set_wakeup_capable() for the SoundWire pins): while the
++ * SoundWire clock is off, a TCSR bit lets the codec's wake request on the
++ * data line reach the master's wake interrupt. Without it, the codec's
++ * interrupts (headphone jack) are lost while the bus is clock-stopped.
++ */
++static void tx_macro_swr_wake(struct tx_macro *tx, bool enable)
++{
++	if (!tx->swr_wake)
++		return;
++
++	regmap_assign_bits(tx->swr_wake, tx->swr_wake_reg, tx->swr_wake_mask,
++			   enable);
++}
++
+ static int swclk_gate_enable(struct clk_hw *hw)
+ {
+ 	struct tx_macro *tx = to_tx_macro(hw);
+ 	struct regmap *regmap = tx->regmap;
+ 	int ret;
+ 
++	tx_macro_swr_wake(tx, false);
++
+ 	ret = clk_prepare_enable(tx->mclk);
+ 	if (ret) {
+ 		dev_err(tx->dev, "failed to enable mclk\n");
++		tx_macro_swr_wake(tx, true);
+ 		return ret;
+ 	}
+ 
+@@ -2173,6 +2197,8 @@
+ 
+ 	tx_macro_mclk_enable(tx, false);
+ 	clk_disable_unprepare(tx->mclk);
++
++	tx_macro_swr_wake(tx, true);
+ }
+ 
+ static int swclk_gate_is_enabled(struct clk_hw *hw)
+@@ -2245,6 +2271,7 @@
+ 	struct device_node *np = dev->of_node;
+ 	struct tx_macro *tx;
+ 	void __iomem *base;
++	unsigned int args[2];
+ 	int ret, reg;
+ 
+ 	tx = devm_kzalloc(dev, sizeof(*tx), GFP_KERNEL);
+@@ -2309,6 +2336,22 @@
+ 
+ 	tx->dev = dev;
+ 
++	tx->swr_wake = syscon_regmap_lookup_by_phandle_args(np,
++				"qcom,swr-wakeup-tcsr", 2, args);
++	if (IS_ERR(tx->swr_wake)) {
++		ret = PTR_ERR(tx->swr_wake);
++		tx->swr_wake = NULL;
++		if (ret != -ENOENT) {
++			dev_err_probe(dev, ret, "can't get qcom,swr-wakeup-tcsr\n");
++			goto err;
++		}
++	} else {
++		tx->swr_wake_reg = args[0];
++		tx->swr_wake_mask = BIT(args[1]);
++		/* downstream: qcom,chip-wakeup-default-val = <1> */
++		tx_macro_swr_wake(tx, true);
++	}
++
+ 	/* Set active_decimator default value */
+ 	tx->active_decimator[TX_MACRO_AIF1_CAP] = -1;
+ 	tx->active_decimator[TX_MACRO_AIF2_CAP] = -1;
+diff --git a/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts b/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts
+--- a/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts
++++ b/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts
+@@ -1117,6 +1117,14 @@
+ 			 <&vamacro>;
+ 		clock-names = "mclk", "npl", "dcodec", "fsgen";
+ 		clock-output-names = "mclk";
++
++		/*
++		 * Stock va_swr_clk_data_pinctrl: qcom,chip-wakeup-reg =
++		 * <0x3ca04c>, maskbit 0, set while the TX SoundWire clock
++		 * (swr0) is off. Without it, headphone plugs are missed while
++		 * swr0 is clock-stopped.
++		 */
++		qcom,swr-wakeup-tcsr = <&tcsr_regs 0xa04c 0>;
+ 		status = "okay";
+ 	};
+ 

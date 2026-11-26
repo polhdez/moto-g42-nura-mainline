@@ -329,19 +329,18 @@ the phone boot-loops (and after a few loops lands in Qualcomm EDL, see §6).
     0002);
   * no `JackHWMute`: PulseAudio follows the jack by itself.
 
-  *Noticing the plug* (open): the codec reports it with an interrupt over
-  SoundWire. Since kernel r22 (patch 0026) both buses stop their clock
-  when idle, and then the codec has to wake the TX bus first, through
-  swr0's wake interrupt (GIC SPI 79). That never fires, so plugs and
-  unplugs go unnoticed until something else wakes the bus. Stock arms the
-  wake-up by setting bit 0 of TCSR 0x3ca04c (`qcom,chip-wakeup-reg` of
-  `va_swr_clk_data_pinctrl`) whenever the TX SoundWire clock is off, and
-  clears it while the clock runs (bolero `tx-macro.c`/`va-macro.c`,
-  `msm_cdc_pinctrl_set_wakeup_capable()`). Not ported yet. Until then,
-  keeping both buses awake brings the jack back, at some cost in battery
-  (as root, until reboot):
-  `echo on > /sys/bus/platform/devices/a740000.soundwire/power/control`,
-  and the same for `a610000.soundwire`.
+  *Noticing the plug* (patch 0041, kernel r33): the codec reports it with
+  an interrupt over SoundWire. Since kernel r22 (patch 0026) both buses
+  stop their clock when idle, and then the codec has to wake the TX bus
+  first, through swr0's wake interrupt (GIC SPI 79). That never fired, so
+  r22 to r32 missed plugs and unplugs until something else woke the bus.
+  Stock arms the wake-up by setting bit 0 of TCSR 0x3ca04c
+  (`qcom,chip-wakeup-reg` of `va_swr_clk_data_pinctrl`) whenever the TX
+  SoundWire clock is off, and clears it while the clock runs (bolero
+  `tx-macro.c`/`va-macro.c`, `msm_cdc_pinctrl_set_wakeup_capable()`). The
+  TX macro's SoundWire clock gate, which swr0 uses, now does the same
+  (`qcom,swr-wakeup-tcsr`). Waking from system sleep on a plug, which stock
+  also allows (`qcom,swr-mstr-irq-wakeup-capable`), is not set up.
 - **Sensors: the ADSP sensor core (SSC), no kernel changes.** The
   accelerometer/gyro (BMI3x0 or ICM-4x6xA), magnetometer (MMC56x3x or
   QMC6308) and proximity/light (MN78xxx) hang off the ADSP, not Linux I2C.
@@ -476,7 +475,7 @@ output.
 | Charging | ✅ | SGM41542 via `bq256xx` (patch 0006) with Motorola's policy: temperature zones, full and recharge, input limit by adapter type (SGM7220 via tusb320, patch 0014), detected before USB starts (patch 0037); only under supervision (§3). At most 1 A, 5 V only. Open tests: §8 |
 | Watchdog | ✅ | the stock kernel's driver (patch 0036); a deliberate CPU hang reset the phone; kept in deep sleep |
 | Audio: speaker + earpiece | ✅ | AW88261 amps on primary MI2S (patches 0010, 0011, §3); UCM in device-motorola-hawao: Speaker = both amps (stereo); the earpiece (top amp only) plays calls only, as stock |
-| Audio: headphone jack | 🟡 | WCD9370 on SoundWire behind the RX macro; PulseAudio switches automatically (also after calls since device r20 / callaudiod r2). Since kernel r22 plugs go unnoticed while the audio buses are idle: the stock wake-up isn't ported yet (§3) |
+| Audio: headphone jack | ✅ | WCD9370 on SoundWire behind the RX macro, jack detection works (also while the audio buses are idle since kernel r33, §3), PulseAudio switches automatically (also after calls since device r20 / callaudiod r2) |
 | Audio: mics | 🟡 | bottom + top mic work (patch 0019, stock TX port map), in the UCM; the headset mic is detected but records silence |
 | Vibrator | ✅ | `gpio-vibrator` on gpio25 (stock 2.6 V motor supply); feedbackd uses it |
 | Flashlight | ✅ | OCP81373 (LM3644 layout) on bit-banged CCI1 (i2c-gpio, gpio29/30), new torch driver (patch 0021), `white:torch` up to ~200 mA; Phosh toggle works |
@@ -490,8 +489,11 @@ output.
 ## 8. Still to test
 
 What was only simulated, only built, or not seen on the phone yet. Last
-tested kernel: 7.2.1 #32, the package r31 (the calls ran on #84: the same
-sources plus test-only prints). r32 is built only.
+tested kernel: 7.2.1 #85, the r33 sources installed with
+`tools/dev/kdev.sh` (headphone jack: plugs while the buses were idle and
+while awake, playback switching). Before it #33, the package r32 (the calls
+ran on #84: the r31 sources plus test-only prints). The r33 package is
+not built yet.
 
 Charging, tested on the phone with kernels #76 to #80 and with #32 (package
 r31; r32 only fixes the gauge's `voltage_ocv`):
@@ -557,7 +559,9 @@ callaudiod were built with pmbootstrap and installed with `pmbootstrap
 sideload`, with all subpackages named. After the reboot: kernel #32 from the
 package, q6voiced started at boot, the crash settings active (`panic=5`),
 callaudiod r1 running. Not yet with the packages: a call (the calls above ran
-on #84, the same sources, installed by hand). r32 has not been built yet.
+on #84, the same sources, installed by hand). Later the package r32 (#33)
+was installed with `tools/update-phone.sh`; device r20, callaudiod r2 and
+kernel r33 are not installed as packages yet.
 
 Sleep, with the SIM registered (weak signal, RSRP about -120 dBm) and WiFi
 connected, through elogind, RTC wake (#81 and #82):
