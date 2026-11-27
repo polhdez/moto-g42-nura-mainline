@@ -640,7 +640,7 @@ output.
 | GPU (Adreno 610) | ✅ | same DRM device as the display |
 | WiFi (WCN3988) | ✅ | 2.4 + 5 GHz; MAC is random until bootmac runs (§3) |
 | Bluetooth (WCN3950) | ✅ | hci_qca on uart3 (cmbtfw13/cmnv13), host-side IBS sleep off (patch 0020, `qcom,no-host-sleep`), UART interrupt kept handled while suspending (patch 0038); scan works, pairing/audio untested |
-| Modem | 🟡 | registers on LTE with the SIM in slot 1 once the unit info is in SMEM (patch 0028, §3); SIM session via `msm-modem-uim-selection`, SIM-lock data via `hawao-modem-rfs` (§3); GLINK reopen fix (patch 0018); AT ports ignored by MM (udev rule). Calls on 3G and 2G, outgoing and incoming: earpiece, loudspeaker, microphone and mute work (patches 0029, 0039, `q6voiced`, callaudiod fork, §3); headphones work, also plugged in or pulled out during a call (§8); the volume keys do not change the call volume (§8). Mobile data, SMS and VoLTE untested; VoWiFi would need the modem's IWLAN path, which nothing on Linux drives. Restarting the modem resets the phone (IPA) |
+| Modem | 🟡 | registers on LTE with the SIM in slot 1 once the unit info is in SMEM (patch 0028, §3); SIM session via `msm-modem-uim-selection`, SIM-lock data via `hawao-modem-rfs` (§3); GLINK reopen fix (patch 0018); AT ports ignored by MM (udev rule). Calls on 3G and 2G, outgoing and incoming: earpiece, loudspeaker, microphone and mute work (patches 0029, 0039, `q6voiced`, callaudiod fork, §3); headphones work, also plugged in or pulled out during a call (§8); the volume keys do not change the call volume (§8). Receiving SMS works (one arrived on #37, by the user); sending SMS, mobile data and VoLTE untested; VoWiFi would need the modem's IWLAN path, which nothing on Linux drives. Restarting the modem resets the phone (IPA) |
 | Battery level | ✅ | SM5602 fuel gauge (patch 0005): Android configured it, the driver loads the battery model only if the gauge lost it. `voltage_ocv` read wrong before r32 (used the voltage format); charging doesn't use it |
 | Charging | ✅ | SGM41542 via `bq256xx` (patch 0006) with Motorola's policy: temperature zones, full and recharge, input limit by adapter type (SGM7220 via tusb320, patch 0014), detected before USB starts (patch 0037); only under supervision (§3). At most 1 A, 5 V only. Open tests: §8 |
 | Watchdog | ✅ | the stock kernel's driver (patch 0036); a deliberate CPU hang reset the phone; kept in deep sleep |
@@ -730,7 +730,7 @@ yet:
 * after a call in weak signal the modem was searching for minutes;
 * PulseAudio lost its socket once after a boot (running, but `pactl` was
   refused), restarting it helped; cause unknown;
-* SMS, mobile data, VoLTE (81voltd); restarting the modem resets the phone
+* sending an SMS (receiving works, §7), mobile data, VoLTE (81voltd); restarting the modem resets the phone
   (IPA).
 
 Packages: r31 of linux-motorola-hawao, r19 of device-motorola-hawao and r1 of

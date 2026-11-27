@@ -52,7 +52,7 @@ checkpoints, and a RAM-only telnet debug system.
 
 | Working | Not yet |
 |---|---|
-| Boot, 8 CPUs, UFS, USB gadget (NCM), display (MDSS/DSI, Visionox panel, brightness), fbcon, touch, keys, Phosh, GPU (Adreno 610), WiFi, battery level, charging (Motorola's policy, at most 1 A, under supervision), speaker + earpiece, headphone jack, bottom + top mics, calls on 3G/2G, vibrator, flashlight, sensors, main camera (Snapshot, no autofocus), suspend (without SoC power collapse), Waydroid | SMS, mobile data and Bluetooth audio (untested), VoLTE, VoWiFi, headset mic, headphones in calls, charging above 1 A, USB host, NFC, front, wide and macro cameras, fingerprint |
+| Boot, 8 CPUs, UFS, USB gadget (NCM), display (MDSS/DSI, Visionox panel, brightness), fbcon, touch, keys, Phosh, GPU (Adreno 610), WiFi, battery level, charging (Motorola's policy, at most 1 A, under supervision), speaker + earpiece, headphone jack, bottom + top mics, calls on 3G/2G, receiving SMS, vibrator, flashlight, sensors, main camera (Snapshot, no autofocus), suspend (without SoC power collapse), Waydroid | Sending SMS, mobile data and Bluetooth audio (untested), VoLTE, VoWiFi, headset mic, headphones in calls, charging above 1 A, USB host, NFC, front, wide and macro cameras, fingerprint |
 
 See the table in [docs/PORTING.md](docs/PORTING.md#7-hardware-status).
 
