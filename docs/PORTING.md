@@ -230,7 +230,8 @@ the phone boot-loops (and after a few loops lands in Qualcomm EDL, see §6).
     Mute" the one behind "Voice Rx Device Mute". Both hold for the next call
     too; a call that should be muted but can't be does not start.
   * *Outputs*: the UCM verb "Voice Call" has one device per output, each with
-    the mic stock uses for it (earpiece + bottom mic, loudspeaker + top mic).
+    the mic stock uses for it (earpiece + bottom mic, loudspeaker + top mic,
+    headphones + bottom mic).
     Separate mic devices don't work: alsa-lib makes the Supported and
     Conflicting lists symmetric, so a mic could only be enabled after its
     output and the other way round ("Failed to enable UCM device").
@@ -242,12 +243,33 @@ the phone boot-loops (and after a few loops lands in Qualcomm EDL, see §6).
     starts. With only one mic's ADC switched on, the other one records
     digital silence for the rest of the call. Both are on, "TX SMIC MUX0"
     picks one.
+  * *Headphones* (stock "voicemmode1-call headphones": the voice mixer of
+    RX_CDC_DMA_RX_0). The DSP plays a call on that port only if the call
+    starts the port. Moved onto it while PulseAudio's headphone sink keeps
+    it running, the call stays silent. Taking media off isn't enough; a
+    restart with only the call on it is. PulseAudio 17 opens a sink's PCM
+    before it runs the device's EnableSequence, and it drops a profile whose
+    PCM can't be prepared (a front end without a route). So the verb keeps
+    MultiMedia2 routed, and the Headphones device does what the stock HAL
+    does when a call takes over a device media uses: media off the port
+    (it stops), the call on it (it starts the port), media back. The same
+    ordering decides two codec settings. "HPHL/HPHR Switch" connect the
+    headphone ports of the SoundWire stream when it is set up, so the verb
+    sets them, before the sink is opened. "RX HPH Mode" only takes effect
+    when the path powers up, so it comes first. Without the DSP's
+    calibration the RX macro runs at -20 dB; the headphone amp keeps its
+    boot gain of 14 (stock's headphones path sets 20, untried here).
   * *callaudiod* (`pmaports/temp/callaudiod`): switches between the call
     profiles for the loudspeaker button (PulseAudio 17 makes each combination
     a profile, switching ports does nothing) and sets the DSP's mute for the
     mute button. A mute stays over a loudspeaker switch and is cleared when
-    the next call starts. device-motorola-hawao-phosh depends on it, so that
-    an update to Alpine's callaudiod can't drop the mute unnoticed.
+    the next call starts. Calls start on the headphones when they are
+    plugged in (profile priority). Plugged in during a call, the call moves
+    to them, also from the loudspeaker; pulled out, it goes back to the
+    earpiece, or stays on the loudspeaker (patch 0003; nothing else switches
+    profiles during calls, because callaudiod unloads
+    module-switch-on-port-available). device-motorola-hawao-phosh depends on
+    it, so that an update to Alpine's callaudiod can't drop these unnoticed.
 * **Reading the modem's log (DIAG).** `qcom-diag` (diag-router) plus
   `tools/modem/diag-capture.py` record the modem's F3 messages from its
   boot, and `tools/modem/f3-decode.py` decodes them with `qdsp6m.qdb` from
@@ -470,7 +492,7 @@ output.
 | GPU (Adreno 610) | ✅ | same DRM device as the display |
 | WiFi (WCN3988) | ✅ | 2.4 + 5 GHz; MAC is random until bootmac runs (§3) |
 | Bluetooth (WCN3950) | ✅ | hci_qca on uart3 (cmbtfw13/cmnv13), host-side IBS sleep off (patch 0020, `qcom,no-host-sleep`), UART interrupt kept handled while suspending (patch 0038); scan works, pairing/audio untested |
-| Modem | 🟡 | registers on LTE with the SIM in slot 1 once the unit info is in SMEM (patch 0028, §3); SIM session via `msm-modem-uim-selection`, SIM-lock data via `hawao-modem-rfs` (§3); GLINK reopen fix (patch 0018); AT ports ignored by MM (udev rule). Calls on 3G and 2G, outgoing and incoming: earpiece, loudspeaker, microphone and mute work (patches 0029, 0039, `q6voiced`, callaudiod fork, §3); headphones are not used for calls, the volume keys do not change the call volume (§8). Mobile data, SMS and VoLTE untested; VoWiFi would need the modem's IWLAN path, which nothing on Linux drives. Restarting the modem resets the phone (IPA) |
+| Modem | 🟡 | registers on LTE with the SIM in slot 1 once the unit info is in SMEM (patch 0028, §3); SIM session via `msm-modem-uim-selection`, SIM-lock data via `hawao-modem-rfs` (§3); GLINK reopen fix (patch 0018); AT ports ignored by MM (udev rule). Calls on 3G and 2G, outgoing and incoming: earpiece, loudspeaker, microphone and mute work (patches 0029, 0039, `q6voiced`, callaudiod fork, §3); headphones work, but pulled out during a call the earpiece stays silent (§8); the volume keys do not change the call volume (§8). Mobile data, SMS and VoLTE untested; VoWiFi would need the modem's IWLAN path, which nothing on Linux drives. Restarting the modem resets the phone (IPA) |
 | Battery level | ✅ | SM5602 fuel gauge (patch 0005): Android configured it, the driver loads the battery model only if the gauge lost it. `voltage_ocv` read wrong before r32 (used the voltage format); charging doesn't use it |
 | Charging | ✅ | SGM41542 via `bq256xx` (patch 0006) with Motorola's policy: temperature zones, full and recharge, input limit by adapter type (SGM7220 via tusb320, patch 0014), detected before USB starts (patch 0037); only under supervision (§3). At most 1 A, 5 V only. Open tests: §8 |
 | Watchdog | ✅ | the stock kernel's driver (patch 0036); a deliberate CPU hang reset the phone; kept in deep sleep |
@@ -538,10 +560,17 @@ yet:
 * the loudspeaker switched while muted, during a call (tried without one, the
   DSP and the controls stayed muted);
 * a long call; a call held, or a second one; a call over sleep;
-* headphones in a call: left out of the profile until their call volume has
-  been tried, the call stays on the earpiece; a Bluetooth headset. Plugged
-  in during a call, PulseAudio would probably switch the card to a HiFi
-  profile for them, which silences the call (not tried);
+* headphones in a call (kernel #87, which is r33 plus a test change not
+  needed for this, with device r21 and callaudiod r3 installed by hand):
+  calls that started with them plugged in played on them all the way
+  (two calls). Plugged in during a call, the profile follows. Sound on
+  them that way wasn't tried with the final version, which runs the same
+  sequence. The mic wasn't checked with the final version (earlier ones,
+  same mic route: the other side heard). Open: pulled out during a call,
+  the call goes back to the earpiece, but both amps fail to start ("start
+  failure (-1)"). The earpiece stays silent for the rest of that call, so
+  don't pull them out during a call. Also a loud pop when they are plugged
+  in or out. A Bluetooth headset wasn't tried;
 * the volume keys: the call volume is fixed (earpiece -22.5 dB, loudspeaker
   -15 dB, bottom amp only; stock plays loudspeaker calls on both);
 * echo: there is no echo canceller, its stock topology isn't set up;
@@ -561,7 +590,8 @@ package, q6voiced started at boot, the crash settings active (`panic=5`),
 callaudiod r1 running. Not yet with the packages: a call (the calls above ran
 on #84, the same sources, installed by hand). Later the package r32 (#33)
 was installed with `tools/update-phone.sh`; device r20, callaudiod r2 and
-kernel r33 are not installed as packages yet.
+kernel r33 are not installed as packages yet. Neither are device r21 and
+callaudiod r3 (headphones in calls), whose files ran installed by hand.
 
 Sleep, with the SIM registered (weak signal, RSRP about -120 dBm) and WiFi
 connected, through elogind, RTC wake (#81 and #82):
