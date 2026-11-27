@@ -654,7 +654,7 @@ output.
 | NFC | ❌ | Samsung sec-nfc (N5) on I²C |
 | Waydroid | ✅ | kernel r24: binder, PSI, NAT, Android policy routing (`pmb:kconfigcheck-waydroid`); Android boots, renders on the GPU (Mesa) and has internet; `waydroid` installed by hand ([INSTALL.md §7](INSTALL.md#7-optional-waydroid)) |
 | Sensors | ✅ | ADSP SSC via hexagonrpcd + libssc (§3): accelerometer (auto-rotate), proximity, light, compass in iio-sensor-proxy; gyro untested |
-| Main camera | 🟡 | Samsung S5KJN1 through CAMSS (patches 0046–0054, §3): RAW10 4080x3072 at 30 fps; Snapshot shows it through libcamera's software ISP and PipeWire, and records video with sound. No autofocus (the DW9800V isn't set up); untuned image, grainy in low light; no flash in photos |
+| Main camera | 🟡 | Samsung S5KJN1 through CAMSS (patches 0046–0054, §3): RAW10 4080x3072 at 30 fps; Snapshot shows it through libcamera's software ISP and PipeWire: photos, and video with sound. No autofocus (the DW9800V isn't set up); untuned image, grainy in low light; no flash in photos |
 | Front, wide and macro cameras | ❌ | Hi1634Q, S5K4H7 and GC02M1 have no mainline driver (§3) |
 | Fingerprint (Egistec) | ❌ | |
 
@@ -790,14 +790,25 @@ then with the package r36 (#37):
   the user recorded a video; #92: checked with `wpctl status`), so it was
   most likely a root test capture holding the camera;
 * package r36 (#37), by the user: a video recorded in Snapshot, with
-  sound;
+  sound, and photos;
 * the torch (#92, the r37 sources), by the user with the Phosh toggle:
   "working perfectly". `cam_ldo7` goes on with the torch and off after it.
 
-Not yet: photos (only video was reported); daylight; a camera running
+Not yet: daylight; a camera running
 for a long time (temperature); the camera over sleep and resume;
 autofocus; the flash in photos; the torch while a camera runs (they share
 LDO7; asked for, not reported separately); the other three cameras.
+
+Main camera, to do (it is usable as it is):
+
+* image quality: libcamera data for the s5kjn1 (a camera sensor helper
+  with the gain model and black level 64, and static properties with the
+  sensor delays), then a tuning file for the software ISP, ideally with
+  stock's colour data;
+* autofocus: the DW9800V on CCI master 0, powered from LDO5. Mainline's
+  `dw9719` driver covers similar Dongwoon parts. First check whether
+  libcamera's software ISP has an autofocus algorithm; without one there
+  would only be manual focus.
 
 Other: headset mic (records silence), SD card, Bluetooth pairing and audio,
 gyro, SoC power collapse in suspend. Not started: the front, wide and macro
