@@ -1,0 +1,39 @@
+From: postmarketOS hawao port
+Subject: [PATCH] ASoC: qcom: sm8250: hawao: power playback down when the front end closes
+
+The headphones popped a few seconds after playback stopped: the
+SoundWire stream is disabled in hw_free, but with the default
+pmdown_time the front end's DAI widget stays active for 5 s, so the
+WCD937x headphone amp stays on without data that long and pops when it
+finally goes off. The back ends already ignore the delay (common.c).
+
+Downstream sets ignore_pmdown_time on its front ends as well (bengal.c:
+MultiMedia1/2, VoiceMMode1 and the other playback front ends). Do the
+same on the hawao card, so the path powers down when the stream closes.
+---
+diff --git a/sound/soc/qcom/sm8250.c b/sound/soc/qcom/sm8250.c
+--- a/sound/soc/qcom/sm8250.c
++++ b/sound/soc/qcom/sm8250.c
+@@ -229,6 +229,22 @@ static int sm8250_platform_probe(struct platform_device *pdev)
+ 	data->pri_mi2s_32bit = of_device_is_compatible(dev->of_node,
+ 						       "motorola,hawao-sndcard");
+ 
++	/*
++	 * Power a playback path down as soon as its front end closes, as
++	 * downstream does (bengal.c sets ignore_pmdown_time on its front
++	 * ends, the back ends have it here too). The SoundWire stream stops
++	 * in hw_free, so with the default 5 s delay the WCD937x headphone
++	 * amp stayed on without data and popped when it went off.
++	 */
++	if (data->pri_mi2s_32bit) {
++		struct snd_soc_dai_link *link;
++		int i;
++
++		for_each_card_prelinks(card, i, link)
++			if (link->dynamic)
++				link->ignore_pmdown_time = 1;
++	}
++
+ 	data->pinctrl = devm_pinctrl_get(dev);
+ 	if (!IS_ERR(data->pinctrl)) {
+ 		data->mi2s_active = pinctrl_lookup_state(data->pinctrl, "mi2s-active");

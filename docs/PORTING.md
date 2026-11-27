@@ -363,6 +363,22 @@ the phone boot-loops (and after a few loops lands in Qualcomm EDL, see §6).
   TX macro's SoundWire clock gate, which swr0 uses, now does the same
   (`qcom,swr-wakeup-tcsr`). Waking from system sleep on a plug, which stock
   also allows (`qcom,swr-mstr-irq-wakeup-capable`), is not set up.
+
+  *Pops* (patches 0042 to 0044, kernel r34): the headphone amp popped
+  each time it went off, a few seconds after playback had stopped, also
+  with nothing playing (PulseAudio opens the sink on a plug). The
+  SoundWire stream stops in hw_free, but the front end's DAI widget stayed
+  active for the 5 s pmdown_time, so the amp ran that long without data.
+  Downstream sets `ignore_pmdown_time` on its front ends, not only on the
+  back ends (bengal.c); the hawao card now does too (0042). The codec's RX
+  clock count counted only the first user, so whichever headphone side
+  powered down first switched the RX clocks and bias off under the other
+  ("clk already disabled"), for instance between the UCM's left and right
+  RDAC switches (0043, downstream counts every user). The amps' PDM
+  watchdog gets downstream's HOLD_OFF bit (0044). Not ported: downstream
+  also switches the amp off in the jack driver as soon as it reports an
+  unplug (`wcd_mbhc_set_and_turnoff_hph_padac()`); no pop on unplug was
+  heard without it.
 - **Sensors: the ADSP sensor core (SSC), no kernel changes.** The
   accelerometer/gyro (BMI3x0 or ICM-4x6xA), magnetometer (MMC56x3x or
   QMC6308) and proximity/light (MN78xxx) hang off the ADSP, not Linux I2C.
@@ -497,7 +513,7 @@ output.
 | Charging | ✅ | SGM41542 via `bq256xx` (patch 0006) with Motorola's policy: temperature zones, full and recharge, input limit by adapter type (SGM7220 via tusb320, patch 0014), detected before USB starts (patch 0037); only under supervision (§3). At most 1 A, 5 V only. Open tests: §8 |
 | Watchdog | ✅ | the stock kernel's driver (patch 0036); a deliberate CPU hang reset the phone; kept in deep sleep |
 | Audio: speaker + earpiece | ✅ | AW88261 amps on primary MI2S (patches 0010, 0011, §3); UCM in device-motorola-hawao: Speaker = both amps (stereo); the earpiece (top amp only) plays calls only, as stock |
-| Audio: headphone jack | ✅ | WCD9370 on SoundWire behind the RX macro, jack detection works (also while the audio buses are idle since kernel r33, §3), PulseAudio switches automatically (also after calls since device r20 / callaudiod r2) |
+| Audio: headphone jack | ✅ | WCD9370 on SoundWire behind the RX macro, jack detection works (also while the audio buses are idle since kernel r33, §3), PulseAudio switches automatically (also after calls since device r20 / callaudiod r2), no pops since kernel r34 (§3) |
 | Audio: mics | 🟡 | bottom + top mic work (patch 0019, stock TX port map), in the UCM; the headset mic is detected but records silence |
 | Vibrator | ✅ | `gpio-vibrator` on gpio25 (stock 2.6 V motor supply); feedbackd uses it |
 | Flashlight | ✅ | OCP81373 (LM3644 layout) on bit-banged CCI1 (i2c-gpio, gpio29/30), new torch driver (patch 0021), `white:torch` up to ~200 mA; Phosh toggle works |
@@ -569,8 +585,9 @@ yet:
   same mic route: the other side heard). Open: pulled out during a call,
   the call goes back to the earpiece, but both amps fail to start ("start
   failure (-1)"). The earpiece stays silent for the rest of that call, so
-  don't pull them out during a call. Also a loud pop when they are plugged
-  in or out. A Bluetooth headset wasn't tried;
+  don't pull them out during a call. A loud pop when they were plugged in
+  or out, heard on #87; kernel r34 fixes the pops with media (§3), not yet
+  tried in a call. A Bluetooth headset wasn't tried;
 * the volume keys: the call volume is fixed (earpiece -22.5 dB, loudspeaker
   -15 dB, bottom amp only; stock plays loudspeaker calls on both);
 * echo: there is no echo canceller, its stock topology isn't set up;
@@ -591,7 +608,8 @@ callaudiod r1 running. Not yet with the packages: a call (the calls above ran
 on #84, the same sources, installed by hand). Later the package r32 (#33)
 was installed with `tools/update-phone.sh`; device r20, callaudiod r2 and
 kernel r33 are not installed as packages yet. Neither are device r21 and
-callaudiod r3 (headphones in calls), whose files ran installed by hand.
+callaudiod r3 (headphones in calls), whose files ran installed by hand, nor
+kernel r34 (the same sources ran as #88, installed with `kdev.sh`).
 
 Sleep, with the SIM registered (weak signal, RSRP about -120 dBm) and WiFi
 connected, through elogind, RTC wake (#81 and #82):
