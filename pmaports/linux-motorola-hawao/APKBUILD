@@ -2,7 +2,7 @@
 # Kernel for the Motorola Moto G42 (hawao), based on the sm6225-mainline fork
 pkgname=linux-motorola-hawao
 pkgver=7.2.1
-pkgrel=34
+pkgrel=35
 pkgdesc="Motorola Moto G42 mainline kernel (sm6225-mainline fork)"
 arch="aarch64"
 _carch="arm64"
@@ -70,6 +70,7 @@ source="
 	0042-ASoC-qcom-sm8250-hawao-power-playback-down-when-the-front-end-closes.patch
 	0043-ASoC-codecs-wcd937x-count-every-RX-clock-user.patch
 	0044-ASoC-codecs-wcd937x-HPH-PDM-watchdog-with-HOLD_OFF-as-downstream.patch
+	0045-ASoC-codecs-aw88261-start-the-amp-with-the-stream-as-downstream.patch
 	$_config
 	"
 builddir="$srcdir/$_repository-$_commit"
@@ -145,5 +146,6 @@ c91751f00f8929ead1748d609f0c426e37b5170bfa1826422f290e46c6673c524ab2215e20ff4a6f
 fcfdd027a8f3c7feb3f7a631ec522745b953c96207e3947c7234a0740c489101ecbbfa5b2461ed2ec13e2c8ba6d2af2ecabcfb694e0cd8ce6bdca41013aa091f  0042-ASoC-qcom-sm8250-hawao-power-playback-down-when-the-front-end-closes.patch
 f8eda2d54ca22b6e16070a6b7f32ec013f4ec50bbbd2d300f176ec7dd1efa28ba6745636ffd2ca6cbc499c835845637034eaba428c77b57383243e58db1dd90a  0043-ASoC-codecs-wcd937x-count-every-RX-clock-user.patch
 ea65f018446b812feca3c751172430054a20f510e2bea85ee08dd7bf064aaaa04802ab7b814eae38f4c94c93a6328e6fa9d9aadce053098facb960d1d4b3d2a2  0044-ASoC-codecs-wcd937x-HPH-PDM-watchdog-with-HOLD_OFF-as-downstream.patch
+baa81f99d21533569a96ca25edffccf398b0c11afeebcbc511a0177c9ccd5ac556ae094f2324c38b64edff0c493525ed39aa4ae40d8470865c1fad4e0e69562b  0045-ASoC-codecs-aw88261-start-the-amp-with-the-stream-as-downstream.patch
 2939a95fb44f8a214bc5954c582013a6d4f2c6ffa64e45ae7934283a8ccc4a50a9150e362111795d811cd4bd13a2e42dce42758e089939ba7ea4764348d18148  config-motorola-hawao.aarch64
 "

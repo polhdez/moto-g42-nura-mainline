@@ -1,0 +1,135 @@
+From: postmarketOS hawao port
+Subject: [PATCH] ASoC: codecs: aw88261: start the amp with the stream, as downstream
+
+A call moved from the headphones back to the earpiece left both amps
+off ("start failure (-1)"). The amp was started from its AIF widget's
+DAPM event. When a route is switched to a front end that is already
+running, DAPM powers the path up first and only then does the DPCM
+update start the back end. So the amps were started before the primary
+MI2S port, without I2S clocks, and their PLL check failed.
+
+Downstream starts the amp when the stream is unmuted, through a start
+work, and stops it when the stream is muted (aw882xx_mute()); its AIF
+widget has no event. mute_stream(0) runs at the end of the back end's
+prepare, once the CPU DAI runs the clocks. Do the same. The AIF widget
+also no longer has register 0 (the chip ID) as its power register.
+---
+diff --git a/sound/soc/codecs/aw88261.c b/sound/soc/codecs/aw88261.c
+--- a/sound/soc/codecs/aw88261.c
++++ b/sound/soc/codecs/aw88261.c
+@@ -11,6 +11,7 @@
+ #include <linux/i2c.h>
+ #include <linux/firmware.h>
+ #include <linux/bitops.h>
++#include <linux/devm-helpers.h>
+ #include <linux/regmap.h>
+ #include <linux/regulator/consumer.h>
+ #include <sound/soc.h>
+@@ -864,10 +865,47 @@ static int aw88261_set_tdm_slot(struct snd_soc_dai *dai,
+ 	return 0;
+ }
+ 
++static void aw88261_start_work(struct work_struct *work)
++{
++	struct aw88261 *aw88261 = container_of(work, struct aw88261, start_work.work);
++
++	mutex_lock(&aw88261->lock);
++	aw88261_start(aw88261);
++	mutex_unlock(&aw88261->lock);
++}
++
++/*
++ * Start the amp when the stream is unmuted, at the end of its prepare, and
++ * stop it when the stream is muted, as downstream does (aw882xx_mute(),
++ * through its start work). The amp's PLL needs the I2S clocks, which run
++ * once the CPU DAI is prepared. Started from DAPM instead, a route switched
++ * to a running front end (a call moved to the earpiece) powered the amp up
++ * before its back end was started, and the amp failed to start.
++ */
++static int aw88261_mute_stream(struct snd_soc_dai *dai, int mute, int stream)
++{
++	struct aw88261 *aw88261 = snd_soc_component_get_drvdata(dai->component);
++
++	if (stream != SNDRV_PCM_STREAM_PLAYBACK)
++		return 0;
++
++	if (mute) {
++		cancel_delayed_work_sync(&aw88261->start_work);
++		mutex_lock(&aw88261->lock);
++		aw88261_dev_stop(aw88261->aw_pa);
++		mutex_unlock(&aw88261->lock);
++	} else {
++		schedule_delayed_work(&aw88261->start_work, 0);
++	}
++
++	return 0;
++}
++
+ static const struct snd_soc_dai_ops aw88261_dai_ops = {
+ 	.set_fmt = aw88261_set_fmt,
+ 	.hw_params = aw88261_hw_params,
+ 	.set_tdm_slot = aw88261_set_tdm_slot,
++	.mute_stream = aw88261_mute_stream,
+ };
+ 
+ static struct snd_soc_dai_driver aw88261_dai[] = {
+@@ -1032,33 +1070,9 @@ static const struct snd_kcontrol_new aw88261_controls[] = {
+ 		aw88261_profile_get, aw88261_profile_set),
+ };
+ 
+-static int aw88261_playback_event(struct snd_soc_dapm_widget *w,
+-				struct snd_kcontrol *k, int event)
+-{
+-	struct snd_soc_component *component = snd_soc_dapm_to_component(w->dapm);
+-	struct aw88261 *aw88261 = snd_soc_component_get_drvdata(component);
+-
+-	mutex_lock(&aw88261->lock);
+-	switch (event) {
+-	case SND_SOC_DAPM_PRE_PMU:
+-		aw88261_start(aw88261);
+-		break;
+-	case SND_SOC_DAPM_POST_PMD:
+-		aw88261_dev_stop(aw88261->aw_pa);
+-		break;
+-	default:
+-		break;
+-	}
+-	mutex_unlock(&aw88261->lock);
+-
+-	return 0;
+-}
+-
+ static const struct snd_soc_dapm_widget aw88261_dapm_widgets[] = {
+-	 /* playback */
+-	SND_SOC_DAPM_AIF_IN_E("AIF_RX", "Speaker_Playback", 0, 0, 0, 0,
+-					aw88261_playback_event,
+-					SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMD),
++	 /* playback; the amp follows the stream (aw88261_mute_stream()) */
++	SND_SOC_DAPM_AIF_IN("AIF_RX", "Speaker_Playback", 0, SND_SOC_NOPM, 0, 0),
+ 	SND_SOC_DAPM_OUTPUT("DAC Output"),
+ 
+ 	/* capture */
+@@ -1313,6 +1327,11 @@ static int aw88261_i2c_probe(struct i2c_client *i2c)
+ 
+ 	mutex_init(&aw88261->lock);
+ 
++	ret = devm_delayed_work_autocancel(&i2c->dev, &aw88261->start_work,
++					   aw88261_start_work);
++	if (ret)
++		return ret;
++
+ 	i2c_set_clientdata(i2c, aw88261);
+ 
+ 	aw88261->regmap = devm_regmap_init_i2c(i2c, &aw88261_remap_config);
+diff --git a/sound/soc/codecs/aw88261.h b/sound/soc/codecs/aw88261.h
+--- a/sound/soc/codecs/aw88261.h
++++ b/sound/soc/codecs/aw88261.h
+@@ -613,6 +613,8 @@ struct aw88261 {
+ 	unsigned int rxr_slotvld_mask;
+ 
+ 	bool phase_sync;
++
++	struct delayed_work start_work;
+ };
+ 
+ #endif

@@ -259,6 +259,10 @@ the phone boot-loops (and after a few loops lands in Qualcomm EDL, see §6).
     when the path powers up, so it comes first. Without the DSP's
     calibration the RX macro runs at -20 dB; the headphone amp keeps its
     boot gain of 14 (stock's headphones path sets 20, untried here).
+    Plugged in during a call, they pop once: the same DAPM-before-DPCM
+    order powers the headphone amp a moment before the SoundWire stream is
+    enabled. Downstream enables the codec's SoundWire data path in the
+    amp's own power-up event (`swr_slvdev_datapath_control()`); not ported.
   * *callaudiod* (`pmaports/temp/callaudiod`): switches between the call
     profiles for the loudspeaker button (PulseAudio 17 makes each combination
     a profile, switching ports does nothing) and sets the DSP's mute for the
@@ -317,6 +321,14 @@ the phone boot-loops (and after a few loops lands in Qualcomm EDL, see §6).
   stock. Patch 0010 fixes the q6afe LPASS core HW vote: rejected votes
   timed out, the client handle was lost, and the DSP rejects votes for a
   few seconds after boot, so it retries.
+  *Starting the amps* (patch 0045, kernel r35): mainline started them from
+  their AIF widget's DAPM event. When a route is switched to a front end
+  that is already running (a call moved from the headphones back to the
+  earpiece), DAPM powers the path up first and only then does the DPCM
+  update start the back end, so the amps started without I2S clocks and
+  stayed off ("start failure (-1)"). As downstream (aw882xx_mute()), they
+  now start when the stream is unmuted, at the end of the back end's
+  prepare, through a work item, and stop when it is muted.
   Test: `PRI_MI2S_RX Audio Mixer MultiMedia1` = 1, play to `hw:0,0`.
   The amp volume control runs 0-360 in 0.25 dB steps (360 = 0 dB). The
   driver default of 270 is -22.5 dB, so the UCM profile sets 360 and
@@ -508,11 +520,11 @@ output.
 | GPU (Adreno 610) | ✅ | same DRM device as the display |
 | WiFi (WCN3988) | ✅ | 2.4 + 5 GHz; MAC is random until bootmac runs (§3) |
 | Bluetooth (WCN3950) | ✅ | hci_qca on uart3 (cmbtfw13/cmnv13), host-side IBS sleep off (patch 0020, `qcom,no-host-sleep`), UART interrupt kept handled while suspending (patch 0038); scan works, pairing/audio untested |
-| Modem | 🟡 | registers on LTE with the SIM in slot 1 once the unit info is in SMEM (patch 0028, §3); SIM session via `msm-modem-uim-selection`, SIM-lock data via `hawao-modem-rfs` (§3); GLINK reopen fix (patch 0018); AT ports ignored by MM (udev rule). Calls on 3G and 2G, outgoing and incoming: earpiece, loudspeaker, microphone and mute work (patches 0029, 0039, `q6voiced`, callaudiod fork, §3); headphones work, but pulled out during a call the earpiece stays silent (§8); the volume keys do not change the call volume (§8). Mobile data, SMS and VoLTE untested; VoWiFi would need the modem's IWLAN path, which nothing on Linux drives. Restarting the modem resets the phone (IPA) |
+| Modem | 🟡 | registers on LTE with the SIM in slot 1 once the unit info is in SMEM (patch 0028, §3); SIM session via `msm-modem-uim-selection`, SIM-lock data via `hawao-modem-rfs` (§3); GLINK reopen fix (patch 0018); AT ports ignored by MM (udev rule). Calls on 3G and 2G, outgoing and incoming: earpiece, loudspeaker, microphone and mute work (patches 0029, 0039, `q6voiced`, callaudiod fork, §3); headphones work, also plugged in or pulled out during a call (§8); the volume keys do not change the call volume (§8). Mobile data, SMS and VoLTE untested; VoWiFi would need the modem's IWLAN path, which nothing on Linux drives. Restarting the modem resets the phone (IPA) |
 | Battery level | ✅ | SM5602 fuel gauge (patch 0005): Android configured it, the driver loads the battery model only if the gauge lost it. `voltage_ocv` read wrong before r32 (used the voltage format); charging doesn't use it |
 | Charging | ✅ | SGM41542 via `bq256xx` (patch 0006) with Motorola's policy: temperature zones, full and recharge, input limit by adapter type (SGM7220 via tusb320, patch 0014), detected before USB starts (patch 0037); only under supervision (§3). At most 1 A, 5 V only. Open tests: §8 |
 | Watchdog | ✅ | the stock kernel's driver (patch 0036); a deliberate CPU hang reset the phone; kept in deep sleep |
-| Audio: speaker + earpiece | ✅ | AW88261 amps on primary MI2S (patches 0010, 0011, §3); UCM in device-motorola-hawao: Speaker = both amps (stereo); the earpiece (top amp only) plays calls only, as stock |
+| Audio: speaker + earpiece | ✅ | AW88261 amps on primary MI2S (patches 0010, 0011, 0045, §3); UCM in device-motorola-hawao: Speaker = both amps (stereo); the earpiece (top amp only) plays calls only, as stock |
 | Audio: headphone jack | ✅ | WCD9370 on SoundWire behind the RX macro, jack detection works (also while the audio buses are idle since kernel r33, §3), PulseAudio switches automatically (also after calls since device r20 / callaudiod r2), no pops since kernel r34 (§3) |
 | Audio: mics | 🟡 | bottom + top mic work (patch 0019, stock TX port map), in the UCM; the headset mic is detected but records silence |
 | Vibrator | ✅ | `gpio-vibrator` on gpio25 (stock 2.6 V motor supply); feedbackd uses it |
@@ -570,24 +582,22 @@ hand, by the user, who reports that everything tried works: three calls (two
 outgoing on 3G, 8 s and 5 s; one incoming on 2G, 72 s), earpiece and
 loudspeaker, switching between them, mute and unmute. The phone's log agrees:
 each button set the controls it should, without a kernel error. With #82 and
-the routes set by hand, earlier calls on the earpiece worked both ways. Not
+the routes set by hand, earlier calls on the earpiece worked both ways.
+
+Headphones in calls (device r21 and callaudiod r3 installed by hand): on
+#87, two calls that started with them plugged in played on them all the way.
+On #89 (kernel r35 sources, installed with `kdev.sh`), by the user, all
+passed: media on the speaker; a call on the earpiece, loudspeaker and back;
+headphones plugged in during that call (the call moved to them) and pulled
+out again (back on the earpiece). The log agrees: no amp start failure. Not
 yet:
 
 * the loudspeaker switched while muted, during a call (tried without one, the
   DSP and the controls stayed muted);
 * a long call; a call held, or a second one; a call over sleep;
-* headphones in a call (kernel #87, which is r33 plus a test change not
-  needed for this, with device r21 and callaudiod r3 installed by hand):
-  calls that started with them plugged in played on them all the way
-  (two calls). Plugged in during a call, the profile follows. Sound on
-  them that way wasn't tried with the final version, which runs the same
-  sequence. The mic wasn't checked with the final version (earlier ones,
-  same mic route: the other side heard). Open: pulled out during a call,
-  the call goes back to the earpiece, but both amps fail to start ("start
-  failure (-1)"). The earpiece stays silent for the rest of that call, so
-  don't pull them out during a call. A loud pop when they were plugged in
-  or out, heard on #87; kernel r34 fixes the pops with media (§3), not yet
-  tried in a call. A Bluetooth headset wasn't tried;
+* headphones in a call: the mic wasn't checked explicitly with the final
+  UCM (earlier versions, same mic route: the other side heard); one pop
+  when they are plugged in during a call (§3); a Bluetooth headset;
 * the volume keys: the call volume is fixed (earpiece -22.5 dB, loudspeaker
   -15 dB, bottom amp only; stock plays loudspeaker calls on both);
 * echo: there is no echo canceller, its stock topology isn't set up;
@@ -609,7 +619,8 @@ on #84, the same sources, installed by hand). Later the package r32 (#33)
 was installed with `tools/update-phone.sh`; device r20, callaudiod r2 and
 kernel r33 are not installed as packages yet. Neither are device r21 and
 callaudiod r3 (headphones in calls), whose files ran installed by hand, nor
-kernel r34 (the same sources ran as #88, installed with `kdev.sh`).
+kernel r34 and r35 (the same sources ran as #88 and #89, installed with
+`kdev.sh`).
 
 Sleep, with the SIM registered (weak signal, RSRP about -120 dBm) and WiFi
 connected, through elogind, RTC wake (#81 and #82):
