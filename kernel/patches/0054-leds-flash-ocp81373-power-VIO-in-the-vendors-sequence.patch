@@ -1,0 +1,144 @@
+From: postmarketOS hawao port
+Subject: [PATCH] leds: flash: ocp81373: power VIO in the vendor's sequence
+
+The torch stopped working once the camera PMIC got its driver: on the
+Moto G42 the flash's I2C pull-ups are on the cameras' VIO, the PMIC's
+LDO7. Nothing switched the PMIC before, so LDO7 happened to stay on;
+now it is off while no camera runs, and the bus reads low.
+
+Stock gives the flash that rail as its "cam_vio" and powers it with the
+flash. Do the same, in the vendor's sequence (its flash data, in the
+main camera's module data, the same for the OCP81373 and the AW36514):
+
+  up:   VIO, 1 ms, custom GPIO2, 1 ms, custom GPIO1, 1 ms
+  down: custom GPIO2, 1 ms, custom GPIO1, 1 ms, VIO, 1 ms
+
+The enable GPIOs were set together before. The Moto G42 DT gives the
+flash its supply.
+---
+diff --git a/drivers/leds/flash/leds-ocp81373.c b/drivers/leds/flash/leds-ocp81373.c
+index 4e0e6ca..4224f3d 100644
+--- a/drivers/leds/flash/leds-ocp81373.c
++++ b/drivers/leds/flash/leds-ocp81373.c
+@@ -4,8 +4,8 @@
+  * drivers. Both use the TI LM3644 register layout; only LED1 is used.
+  *
+  * The flash function is left to a camera stack: this exposes the torch
+- * as a plain LED class device. The chip's enable lines are only asserted
+- * while the torch is on.
++ * as a plain LED class device. The chip is only powered while the torch
++ * is on.
+  */
+ 
+ #include <linux/bitfield.h>
+@@ -17,6 +17,7 @@
+ #include <linux/mutex.h>
+ #include <linux/property.h>
+ #include <linux/regmap.h>
++#include <linux/regulator/consumer.h>
+ 
+ #define OCP81373_REG_ENABLE		0x01
+ #define OCP81373_ENABLE_LED1		BIT(0)
+@@ -39,6 +40,7 @@ struct ocp81373 {
+ 	struct led_classdev cdev;
+ 	struct regmap *regmap;
+ 	struct gpio_descs *enable_gpios;
++	struct regulator *vio;
+ 	struct mutex lock;
+ 	bool powered;
+ };
+@@ -50,21 +52,41 @@ static const struct regmap_config ocp81373_regmap_config = {
+ 	.cache_type = REGCACHE_NONE,
+ };
+ 
+-static void ocp81373_set_power(struct ocp81373 *led, bool on)
++/*
++ * The power sequences of the vendor's flash data (Moto G42, in the main
++ * camera's module data, the same for both chips), with the enable GPIOs
++ * listed as its custom GPIO1 and GPIO2:
++ * up: VIO, 1 ms, GPIO2, 1 ms, GPIO1, 1 ms;
++ * down: GPIO2, 1 ms, GPIO1, 1 ms, VIO, 1 ms.
++ * On the Moto G42 the I2C bus's pull-ups are on VIO.
++ */
++static int ocp81373_set_power(struct ocp81373 *led, bool on)
+ {
+-	DECLARE_BITMAP(values, 32);
++	int i, ret;
++
++	if (led->powered == on)
++		return 0;
++
++	if (on) {
++		ret = regulator_enable(led->vio);
++		if (ret)
++			return ret;
++		usleep_range(1000, 2000);
++	}
+ 
+-	if (led->powered == on || !led->enable_gpios)
+-		goto out;
++	for (i = led->enable_gpios ? led->enable_gpios->ndescs - 1 : -1;
++	     i >= 0; i--) {
++		gpiod_set_value_cansleep(led->enable_gpios->desc[i], on);
++		usleep_range(1000, 2000);
++	}
+ 
+-	bitmap_fill(values, led->enable_gpios->ndescs);
+-	if (!on)
+-		bitmap_zero(values, led->enable_gpios->ndescs);
+-	gpiod_multi_set_value_cansleep(led->enable_gpios, values);
+-	if (on)
++	if (!on) {
++		regulator_disable(led->vio);
+ 		usleep_range(1000, 2000);
+-out:
++	}
++
+ 	led->powered = on;
++	return 0;
+ }
+ 
+ static int ocp81373_brightness_set(struct led_classdev *cdev,
+@@ -86,7 +108,9 @@ static int ocp81373_brightness_set(struct led_classdev *cdev,
+ 		goto unlock;
+ 	}
+ 
+-	ocp81373_set_power(led, true);
++	ret = ocp81373_set_power(led, true);
++	if (ret)
++		goto unlock;
+ 
+ 	/* Reading the flags clears latched faults */
+ 	regmap_read(led->regmap, OCP81373_REG_FLAGS1, &flags);
+@@ -135,10 +159,15 @@ static int ocp81373_probe(struct i2c_client *client)
+ 	if (IS_ERR(led->enable_gpios))
+ 		return dev_err_probe(dev, PTR_ERR(led->enable_gpios),
+ 				     "failed to get enable gpios\n");
+-	if (led->enable_gpios && led->enable_gpios->ndescs > 32)
+-		return -EINVAL;
+ 
+-	ocp81373_set_power(led, true);
++	led->vio = devm_regulator_get(dev, "vio");
++	if (IS_ERR(led->vio))
++		return dev_err_probe(dev, PTR_ERR(led->vio),
++				     "failed to get the vio supply\n");
++
++	ret = ocp81373_set_power(led, true);
++	if (ret)
++		return dev_err_probe(dev, ret, "failed to power up\n");
+ 	ret = regmap_read(led->regmap, OCP81373_REG_DEVICE_ID, &id);
+ 	ocp81373_set_power(led, false);
+ 	if (ret)
+diff --git a/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts b/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts
+index d35beeb..2610e20 100644
+--- a/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts
++++ b/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dts
+@@ -277,6 +277,8 @@
+ 			/* stock powers up both custom GPIOs before I2C */
+ 			enable-gpios = <&tlmm 85 GPIO_ACTIVE_HIGH>,
+ 				       <&tlmm 93 GPIO_ACTIVE_HIGH>;
++			/* Stock cam_vio: the camera PMIC's LDO7, also the bus's pull-ups */
++			vio-supply = <&vreg_cam_ldo7>;
+ 			pinctrl-0 = <&flash_en_default>;
+ 			pinctrl-names = "default";
+ 

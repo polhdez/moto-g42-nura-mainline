@@ -1,0 +1,305 @@
+From: postmarketOS hawao port
+Subject: [PATCH] regulator: add a Will Semiconductor WL2864C camera PMIC driver
+
+The Moto G42's cameras run from a WL2864C, seven LDOs behind I2C (stock:
+khaje-hawao-wl2864c.dtsi and Motorola's wl2864c-regulator.c). LDO1 and
+LDO2 run from vin1 (600 mV to 3.7875 V), LDO3 to LDO7 from vin2 (1.2 V
+to 4.3875 V), both in 12.5 mV steps.
+
+As the downstream driver does, probe writes the same current limit,
+discharge and sequencing registers, turns every output off and loads
+the same output presets, and shutdown turns every output off, so that
+no rail stays on across a reboot. The enable pin (downstream's "cs") is
+held asserted while the driver is bound.
+---
+diff --git a/Documentation/devicetree/bindings/regulator/willsemi,wl2864c.yaml b/Documentation/devicetree/bindings/regulator/willsemi,wl2864c.yaml
+new file mode 100644
+index 000000000..ee36cccfa
+--- /dev/null
++++ b/Documentation/devicetree/bindings/regulator/willsemi,wl2864c.yaml
+@@ -0,0 +1,75 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/regulator/willsemi,wl2864c.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Will Semiconductor WL2864C camera PMIC
++
++maintainers:
++  - postmarketOS hawao port
++
++description:
++  The WL2864C has seven LDOs controlled over I2C. LDO1 and LDO2 run from
++  vin1 (600 mV to 3.7875 V in 12.5 mV steps), LDO3 to LDO7 from vin2
++  (1.2 V to 4.3875 V in 12.5 mV steps).
++
++properties:
++  compatible:
++    const: willsemi,wl2864c
++
++  reg:
++    maxItems: 1
++
++  enable-gpios:
++    maxItems: 1
++    description:
++      Pin that the vendor drives low (it calls it "cs") while the chip is
++      in use.
++
++  vin1-supply:
++    description: Input of LDO1 and LDO2.
++
++  vin2-supply:
++    description: Input of LDO3 to LDO7.
++
++  regulators:
++    type: object
++    additionalProperties: false
++
++    patternProperties:
++      "^ldo[1-7]$":
++        type: object
++        $ref: regulator.yaml#
++        unevaluatedProperties: false
++
++required:
++  - compatible
++  - reg
++  - regulators
++
++additionalProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/gpio/gpio.h>
++
++    i2c {
++        #address-cells = <1>;
++        #size-cells = <0>;
++
++        pmic@29 {
++            compatible = "willsemi,wl2864c";
++            reg = <0x29>;
++            enable-gpios = <&tlmm 26 GPIO_ACTIVE_LOW>;
++            vin1-supply = <&vreg_s6a>;
++
++            regulators {
++                ldo7 {
++                    regulator-min-microvolt = <1800000>;
++                    regulator-max-microvolt = <1800000>;
++                };
++            };
++        };
++    };
++...
+diff --git a/drivers/regulator/Kconfig b/drivers/regulator/Kconfig
+index a54a54919..0ee2b6eb6 100644
+--- a/drivers/regulator/Kconfig
++++ b/drivers/regulator/Kconfig
+@@ -1851,6 +1851,14 @@ config REGULATOR_VQMMC_IPQ4019
+ 	  This driver provides support for the VQMMC LDO I/0
+ 	  voltage regulator of the IPQ4019 SD/EMMC controller.
+ 
++config REGULATOR_WL2864C
++	tristate "Will Semiconductor WL2864C camera PMIC"
++	depends on I2C && OF
++	select REGMAP_I2C
++	help
++	  This driver supports the Will Semiconductor WL2864C, a camera
++	  PMIC with seven LDOs controlled over I2C.
++
+ config REGULATOR_WM831X
+ 	tristate "Wolfson Microelectronics WM831x PMIC regulators"
+ 	depends on MFD_WM831X
+diff --git a/drivers/regulator/Makefile b/drivers/regulator/Makefile
+index 134eee274..d6296e868 100644
+--- a/drivers/regulator/Makefile
++++ b/drivers/regulator/Makefile
+@@ -211,6 +211,7 @@ obj-$(CONFIG_REGULATOR_RZG2L_VBCTRL) += renesas-usb-vbus-regulator.o
+ obj-$(CONFIG_REGULATOR_VCTRL) += vctrl-regulator.o
+ obj-$(CONFIG_REGULATOR_VEXPRESS) += vexpress-regulator.o
+ obj-$(CONFIG_REGULATOR_VQMMC_IPQ4019) += vqmmc-ipq4019-regulator.o
++obj-$(CONFIG_REGULATOR_WL2864C) += wl2864c-regulator.o
+ obj-$(CONFIG_REGULATOR_WM831X) += wm831x-dcdc.o
+ obj-$(CONFIG_REGULATOR_WM831X) += wm831x-isink.o
+ obj-$(CONFIG_REGULATOR_WM831X) += wm831x-ldo.o
+diff --git a/drivers/regulator/wl2864c-regulator.c b/drivers/regulator/wl2864c-regulator.c
+new file mode 100644
+index 000000000..b5f3ce6a8
+--- /dev/null
++++ b/drivers/regulator/wl2864c-regulator.c
+@@ -0,0 +1,173 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Will Semiconductor WL2864C camera PMIC: seven LDOs behind I2C.
++ *
++ * Follows the Motorola driver for this part (wl2864c-regulator.c in the
++ * downstream kernel): the same register values at probe, all outputs off
++ * at probe and at shutdown, and the same output presets.
++ */
++
++#include <linux/delay.h>
++#include <linux/gpio/consumer.h>
++#include <linux/i2c.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/regmap.h>
++#include <linux/regulator/driver.h>
++
++#define WL2864C_CHIP_REV		0x00
++#define WL2864C_CURRENT_LIMITSEL	0x01
++#define WL2864C_DISCHARGE_RESISTORS	0x02
++#define WL2864C_LDO1_VOUT		0x03
++#define WL2864C_LDO1_LDO2_SEQ		0x0a
++#define WL2864C_LDO3_LDO4_SEQ		0x0b
++#define WL2864C_LDO5_LDO6_SEQ		0x0c
++#define WL2864C_LDO7_SEQ		0x0d
++#define WL2864C_LDO_EN			0x0e
++#define WL2864C_SEQ_STATUS		0x0f
++
++#define WL2864C_NUM_LDOS		7
++
++static const struct regulator_ops wl2864c_ops = {
++	.enable = regulator_enable_regmap,
++	.disable = regulator_disable_regmap,
++	.is_enabled = regulator_is_enabled_regmap,
++	.list_voltage = regulator_list_voltage_linear,
++	.map_voltage = regulator_map_voltage_linear,
++	.get_voltage_sel = regulator_get_voltage_sel_regmap,
++	.set_voltage_sel = regulator_set_voltage_sel_regmap,
++};
++
++#define WL2864C_LDO(_num, _supply, _min)				\
++	{								\
++		.name = "ldo" #_num,					\
++		.of_match = "ldo" #_num,				\
++		.regulators_node = "regulators",			\
++		.supply_name = _supply,					\
++		.id = (_num) - 1,					\
++		.type = REGULATOR_VOLTAGE,				\
++		.owner = THIS_MODULE,					\
++		.ops = &wl2864c_ops,					\
++		.n_voltages = 256,					\
++		.min_uV = (_min),					\
++		.uV_step = 12500,					\
++		.vsel_reg = WL2864C_LDO1_VOUT + (_num) - 1,		\
++		.vsel_mask = 0xff,					\
++		.enable_reg = WL2864C_LDO_EN,				\
++		.enable_mask = BIT((_num) - 1),				\
++	}
++
++static const struct regulator_desc wl2864c_ldos[WL2864C_NUM_LDOS] = {
++	WL2864C_LDO(1, "vin1", 600000),
++	WL2864C_LDO(2, "vin1", 600000),
++	WL2864C_LDO(3, "vin2", 1200000),
++	WL2864C_LDO(4, "vin2", 1200000),
++	WL2864C_LDO(5, "vin2", 1200000),
++	WL2864C_LDO(6, "vin2", 1200000),
++	WL2864C_LDO(7, "vin2", 1200000),
++};
++
++/* Downstream's probe values: current limit, no discharge, no sequencing */
++static const struct reg_sequence wl2864c_init_regs[] = {
++	{ WL2864C_CURRENT_LIMITSEL, 0x40 },
++	{ WL2864C_DISCHARGE_RESISTORS, 0x00 },
++	{ WL2864C_LDO1_LDO2_SEQ, 0x00 },
++	{ WL2864C_LDO3_LDO4_SEQ, 0x00 },
++	{ WL2864C_LDO5_LDO6_SEQ, 0x00 },
++	{ WL2864C_LDO7_SEQ, 0x00 },
++	{ WL2864C_SEQ_STATUS, 0x00 },
++	/* all outputs off */
++	{ WL2864C_LDO_EN, 0x00 },
++	/* downstream's presets: 1.05, 1.2, 2.8, 2.8, 2.8, 1.8, 1.8 V */
++	{ WL2864C_LDO1_VOUT + 0, 0x24 },
++	{ WL2864C_LDO1_VOUT + 1, 0x30 },
++	{ WL2864C_LDO1_VOUT + 2, 0x80 },
++	{ WL2864C_LDO1_VOUT + 3, 0x80 },
++	{ WL2864C_LDO1_VOUT + 4, 0x80 },
++	{ WL2864C_LDO1_VOUT + 5, 0x30 },
++	{ WL2864C_LDO1_VOUT + 6, 0x30 },
++};
++
++static const struct regmap_config wl2864c_regmap_config = {
++	.reg_bits = 8,
++	.val_bits = 8,
++	.max_register = WL2864C_SEQ_STATUS,
++};
++
++static int wl2864c_probe(struct i2c_client *client)
++{
++	struct device *dev = &client->dev;
++	struct regulator_config config = { .dev = dev };
++	struct gpio_desc *enable;
++	struct regulator_dev *rdev;
++	struct regmap *regmap;
++	unsigned int rev;
++	int i, ret;
++
++	/* Downstream holds this pin (its "cs") low while the chip is used */
++	enable = devm_gpiod_get_optional(dev, "enable", GPIOD_OUT_HIGH);
++	if (IS_ERR(enable))
++		return dev_err_probe(dev, PTR_ERR(enable), "enable gpio\n");
++	if (enable)
++		msleep(10);
++
++	regmap = devm_regmap_init_i2c(client, &wl2864c_regmap_config);
++	if (IS_ERR(regmap))
++		return dev_err_probe(dev, PTR_ERR(regmap), "regmap\n");
++	i2c_set_clientdata(client, regmap);
++
++	ret = regmap_read(regmap, WL2864C_CHIP_REV, &rev);
++	if (ret)
++		return dev_err_probe(dev, ret, "no answer\n");
++	dev_info(dev, "WL2864C revision 0x%02x\n", rev);
++
++	ret = regmap_multi_reg_write(regmap, wl2864c_init_regs,
++				     ARRAY_SIZE(wl2864c_init_regs));
++	if (ret)
++		return dev_err_probe(dev, ret, "init\n");
++
++	config.regmap = regmap;
++	for (i = 0; i < WL2864C_NUM_LDOS; i++) {
++		rdev = devm_regulator_register(dev, &wl2864c_ldos[i], &config);
++		if (IS_ERR(rdev))
++			return dev_err_probe(dev, PTR_ERR(rdev), "%s\n",
++					     wl2864c_ldos[i].name);
++	}
++
++	return 0;
++}
++
++static void wl2864c_shutdown(struct i2c_client *client)
++{
++	struct regmap *regmap = i2c_get_clientdata(client);
++
++	/* As downstream: no rail left on across a reboot */
++	regmap_write(regmap, WL2864C_LDO_EN, 0x00);
++}
++
++static const struct of_device_id wl2864c_of_match[] = {
++	{ .compatible = "willsemi,wl2864c" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, wl2864c_of_match);
++
++static const struct i2c_device_id wl2864c_i2c_id[] = {
++	{ "wl2864c" },
++	{ }
++};
++MODULE_DEVICE_TABLE(i2c, wl2864c_i2c_id);
++
++static struct i2c_driver wl2864c_driver = {
++	.driver = {
++		.name = "wl2864c",
++		.probe_type = PROBE_PREFER_ASYNCHRONOUS,
++		.of_match_table = wl2864c_of_match,
++	},
++	.probe = wl2864c_probe,
++	.shutdown = wl2864c_shutdown,
++	.id_table = wl2864c_i2c_id,
++};
++module_i2c_driver(wl2864c_driver);
++
++MODULE_DESCRIPTION("Will Semiconductor WL2864C camera PMIC driver");
++MODULE_LICENSE("GPL");

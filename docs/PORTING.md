@@ -430,6 +430,126 @@ the phone boot-loops (and after a few loops lands in Qualcomm EDL, see §6).
   finishes starting, and the ADSP never once shut down
   (`/sys/kernel/debug/qcom_rpm_master_stats/ADSP`). With hexagonrpcd
   running it enters XO shutdown and spends most of its time there.
+- **Main camera (patches 0046–0054).** The phone has four cameras; only the
+  main one works so far. Stock drives them with `techpack/camera-bengal`
+  (CONFIG_ARCH_KHAJE picks `khajecamera.conf`), **not** `techpack/camera`,
+  whose PHY values differ. Its DT is in `khaje-camera.dtsi`,
+  `khaje-camera-sensor-mot-hawao-overlay.dtsi` and
+  `khaje-hawao-wl2864c.dtsi`. Each sensor's power sequence, I2C settings
+  and registers are in the vendor partition's module data,
+  `/vendor/lib64/camera/com.qti.sensormodule.mot_hawao_*.bin`. These are
+  named records: a u64 index, a 40-byte name, then the data offset and
+  size; the data starts at header offset 0xc0.
+
+  | Camera | Parts | Bus, address (7-bit) | CSI PHY | Mainline driver |
+  |---|---|---|---|---|
+  | main | Samsung S5KJN1 (Qtech module), GT24P128E EEPROM, DW9800V focus | CCI master 0, 0x56 (EEPROM 0x50) | CSIPHY0, 4 lanes | `s5kjn1` |
+  | front | SK hynix Hi1634Q | CCI master 1, 0x21 | CSIPHY2 | none |
+  | macro | GalaxyCore GC02M1 | CCI master 0, 0x37 | CSIPHY1 | none |
+  | wide | Samsung S5K4H7 | CCI master 1, 0x2d | CSIPHY1 | none |
+
+  Macro and wide share CSIPHY1 through a MIPI switch on gpio67 (low:
+  macro, high: wide). Every MCLK runs at 24 MHz. What the main camera
+  needed:
+  - **Power (0046).** The sensors run from a Will Semiconductor WL2864C
+    (i2c1, 0x29, enable gpio26): seven LDOs and no mainline driver. The new
+    driver writes the downstream probe values, turns every output off at
+    probe and at shutdown, and the DT holds each LDO at the one voltage
+    stock gives it. Main camera: LDO2 1.05 V VDIG, LDO4 2.8 V VANA, LDO5
+    2.8 V focus, LDO7 1.8 V VIO (every sensor's VIO and the EEPROM's).
+    Its vin1 is PM6125 S6, held at its stock 1352 mV. A PM8008 that stock's
+    DT also lists does not answer (-107) and isn't needed.
+  - **Control bus (0047).** The CCI (one controller at 0x5c1b000, two
+    masters at 1 MHz, stock's "fast mode plus") is the QCM2290 one. Its
+    pull-ups are on LDO7: while that is off, SDA and SCL read low, and the
+    master hung on its next transfer, about one time in three, until a
+    reboot. The fix is a `vbus-supply` per master, kept on while the
+    controller is in use. Around it, as downstream, the pins go to their
+    sleep state (pull-down) while suspended, and the controller is reset
+    on every resume. After the fix: no hang in 105 off/on cycles of the
+    rail, and 5 identical full EEPROM reads. CCI master 1 isn't used yet:
+    its pins (gpio29/30) carry the flash LED's bit-banged bus (Flashlight,
+    §7). That bus's pull-ups are on LDO7 too (stock gives the flash
+    `cam_vio`). Before the camera work nothing switched the PMIC, so LDO7
+    happened to stay on. Once its driver turned it off, the torch failed
+    with -ENXIO. The torch driver now powers LDO7 itself, in the vendor's
+    flash sequence: VIO, gpio93, gpio85, 1 ms apart, and the reverse
+    order going off (0054).
+  - **Sensor (0048, 0049).** The Linaro `s5kjn1` driver (4080x3072 at 30
+    fps and 8160x6144 at 10 fps, RAW10 GRBG, 4 lanes at 700 MHz) works with
+    two changes: it powers up and down in the order of the vendor's module
+    data, and its crop rectangle had the width as its height (4080x4080).
+    Test patterns: 1 solid black, 2 colour bars, 3 fade, 4 PN9. The sensor
+    also sends a second stream (VC 1, data type 0x3b, probably the phase
+    detection data), which the CSID ignores. Black level: 64 (10-bit). The
+    image comes out rotated by 90° (`rotation = <90>`) and not mirrored.
+    The EEPROM (at24, read-only) holds the module's factory calibration:
+    **never commit a dump of it**.
+  - **CAMSS (0050–0052).** Stock's TFE530/CSID530 have the register layout
+    of mainline's QCM2290 TFE/CSID (`vfe-340`, `csid-340`). Stock maps
+    the TFE at its CSID's base, so stock TFE offsets are mainline's plus
+    0x1000. The interrupts and SMMU SID (0x400) match too. SM6225 adds a
+    third CSIPHY (0x5c56000), CSID and TFE (0x5c7c000/0x5c7d000), and
+    stock's PHYs are 0x2000 apart. The new `qcom,sm6225-camss` data uses:
+    - the CSIPHY lane settings of camera-bengal's v1.2.1 2-phase table,
+      and its common reset (0x03 for 1 ms, then 0x02);
+    - stock's clock levels and PHY supply loads (L4A and L18A; stock reads
+      only the first three values of `rgltr-load-current`);
+    - **the CPAS clocks**, which nothing else sets: top AHB at 80 MHz, and
+      camnoc AXI at 150 MHz, stock's floor while a camera streams
+      (`camnoc-axi-min-ib-bw` = 3 GB/s over the 32-byte camnoc, rounded
+      up to the next level). At the 19.2 MHz they had, every frame failed
+      with "Input data violation" (RDI0 CCIF violation in the CSID, CAMIF
+      violation in the TFE), while the CSID counted the packets without
+      ECC or CRC errors.
+
+    Also fixed: gcc-sm6225's PHY timer clocks had GPLL0 (600 MHz) as their
+    "GPLL0 out even" parent. The hardware ran at 300 MHz, but camss
+    computed the PHY settle count from 600 MHz (0050). PM6125 L4 (USB, UFS
+    and CSI PHYs) now has stock's 880 mV minimum, which its PHY consumers
+    ask for (0053).
+  - **Userspace.** libcamera's simple pipeline with the software ISP finds
+    the camera ("Internal back camera" in `cam -l`). PipeWire's libcamera
+    monitor (`pipewire-spa-libcamera`, pulled in by postmarketos-base-ui)
+    shows it as "Built-in Back Camera", and Snapshot uses it. The user's
+    session gets access to `/dev/media*`, `/dev/video*` and `/dev/udmabuf`
+    from elogind's `70-uaccess.rules`; no `video` group is needed. The
+    software ISP needs `CONFIG_UDMABUF=y` for its buffers (the DMA heaps
+    are root-only). udmabuf's default 64 MB limit is too small for
+    `cam`'s default full-resolution stream (8160x6144 ABGR, 200 MB:
+    EINVAL). Smaller streams work: 1080p, and 720p at a steady 30 fps with
+    the CPU about 95 % idle. 4080x3072 runs at 10 fps, because libcamera
+    then picks the full-resolution sensor mode. The 12 raw camss video nodes also show
+    up in PipeWire as "Qualcomm Camera Subsystem" devices without sources;
+    Snapshot doesn't offer them.
+  - **Image quality.** Libcamera has no data for the s5kjn1: no camera
+    sensor helper (black level, gain model), no static properties (sensor
+    delays), and pmOS ships no tuning file for the software ISP. So it runs
+    on generic defaults, and libcamera logs warnings about all of it. The
+    software ISP also has no noise reduction. In a dark room, auto-exposure
+    went to its limits: 33 ms, the most at 30 fps, and 64× analogue gain,
+    the control's maximum (stock's sensor library allows 64× in one of its
+    modes and 16× in the others). The preview was then grainy with colour noise, but orientation and colours
+    were right. Better: an s5kjn1 sensor helper and properties in
+    libcamera (gain = register / 32, black level 64), a tuning file
+    (stock's colour data is in its tuning blob), and lower frame rates in
+    the dark.
+  - **Raw capture, for testing** (as root, `media-ctl`/`v4l2-ctl` from
+    v4l-utils):
+
+    ```sh
+    F="SGRBG10_1X10/4080x3072 field:none"
+    media-ctl -d /dev/media0 -r
+    media-ctl -d /dev/media0 -l '"msm_csiphy0":1->"msm_csid0":0[1],"msm_csid0":1->"msm_vfe0_rdi0":0[1]'
+    media-ctl -d /dev/media0 -V "\"s5kjn1 4-0056\":0[fmt:$F],\"msm_csiphy0\":0[fmt:$F],\"msm_csid0\":0[fmt:$F],\"msm_vfe0_rdi0\":0[fmt:$F]"
+    v4l2-ctl -d $(media-ctl -d /dev/media0 -e "s5kjn1 4-0056") -c test_pattern=2   # colour bars; 0 = camera
+    V=$(media-ctl -d /dev/media0 -e msm_vfe0_video0)
+    v4l2-ctl -d $V --set-fmt-video=width=4080,height=3072,pixelformat=pgAA
+    v4l2-ctl -d $V --stream-mmap=4 --stream-count=5 --stream-to=/tmp/frames.raw
+    ```
+
+    Each frame is 15679488 bytes (5104 bytes per line, MIPI RAW10). Frames
+    show the room: keep them out of the repo.
 
 ## 4. Repository layout
 
@@ -528,22 +648,25 @@ output.
 | Audio: headphone jack | ✅ | WCD9370 on SoundWire behind the RX macro, jack detection works (also while the audio buses are idle since kernel r33, §3), PulseAudio switches automatically (also after calls since device r20 / callaudiod r2), no pops since kernel r34 (§3) |
 | Audio: mics | 🟡 | bottom + top mic work (patch 0019, stock TX port map), in the UCM; the headset mic is detected but records silence |
 | Vibrator | ✅ | `gpio-vibrator` on gpio25 (stock 2.6 V motor supply); feedbackd uses it |
-| Flashlight | ✅ | OCP81373 (LM3644 layout) on bit-banged CCI1 (i2c-gpio, gpio29/30), new torch driver (patch 0021), `white:torch` up to ~200 mA; Phosh toggle works |
+| Flashlight | ✅ | OCP81373 (LM3644 layout) on bit-banged CCI1 (i2c-gpio, gpio29/30), new torch driver (patch 0021), `white:torch` up to ~200 mA; Phosh toggle works. Powers the cameras' VIO (LDO7), which carries the bus's pull-ups, while on (patch 0054, §3) |
 | Suspend (deep) | ⚠️ | suspend/resume works, RTC + power key wake via the MPM (patches 0022–0027); USB and audio survive, Bluetooth and the modem: see §8. The SoC never reaches XO shutdown/VDD min yet (`qcom_stats` vlow/vmin = 0). The ADSP sleeps once hexagonrpcd serves the sensor config (§3, Sensors), but APSS never votes XO off even in suspend (`XO shutdown count` 0); MPSS state unknown. Sleep used to crash the ADSP (sensors, sound card): fixed by patch 0034. Connecting the cable during sleep could hang the USB glue: patch 0035 |
 | USB host / OTG | ❌ | peripheral mode forced |
 | NFC | ❌ | Samsung sec-nfc (N5) on I²C |
 | Waydroid | ✅ | kernel r24: binder, PSI, NAT, Android policy routing (`pmb:kconfigcheck-waydroid`); Android boots, renders on the GPU (Mesa) and has internet; `waydroid` installed by hand ([INSTALL.md §7](INSTALL.md#7-optional-waydroid)) |
 | Sensors | ✅ | ADSP SSC via hexagonrpcd + libssc (§3): accelerometer (auto-rotate), proximity, light, compass in iio-sensor-proxy; gyro untested |
-| Cameras, fingerprint (Egistec) | ❌ | |
+| Main camera | 🟡 | Samsung S5KJN1 through CAMSS (patches 0046–0054, §3): RAW10 4080x3072 at 30 fps; Snapshot shows it through libcamera's software ISP and PipeWire, and records video with sound. No autofocus (the DW9800V isn't set up); untuned image, grainy in low light; no flash in photos |
+| Front, wide and macro cameras | ❌ | Hi1634Q, S5K4H7 and GC02M1 have no mainline driver (§3) |
+| Fingerprint (Egistec) | ❌ | |
 
 ## 8. Still to test
 
 What was only simulated, only built, or not seen on the phone yet. Last
-tested kernel: 7.2.1 #85, the r33 sources installed with
-`tools/dev/kdev.sh` (headphone jack: plugs while the buses were idle and
-while awake, playback switching). Before it #33, the package r32 (the calls
-ran on #84: the r31 sources plus test-only prints). The r33 package is
-not built yet.
+tested kernel: 7.2.1 #92, the r37 sources installed with
+`tools/dev/kdev.sh` (the torch, below); before it #37, the package r36
+(the main camera). Earlier: #85, the r33 sources (headphone jack: plugs
+while the buses were idle and while awake, playback switching), and #33,
+the package r32 (the calls ran on #84: the r31 sources plus test-only
+prints).
 
 Charging, tested on the phone with kernels #76 to #80 and with #32 (package
 r31; r32 only fixes the gauge's `voltage_ocv`):
@@ -617,10 +740,10 @@ package, q6voiced started at boot, the crash settings active (`panic=5`),
 callaudiod r1 running. Not yet with the packages: a call (the calls above ran
 on #84, the same sources, installed by hand). Later the package r32 (#33)
 was installed with `tools/update-phone.sh`; device r20, callaudiod r2 and
-kernel r33 are not installed as packages yet. Neither are device r21 and
-callaudiod r3 (headphones in calls), whose files ran installed by hand, nor
-kernel r34 and r35 (the same sources ran as #88 and #89, installed with
-`kdev.sh`).
+kernel r33 were not installed as packages then. On 2026-11-27 kernel r36
+(#37), device r21, callaudiod r3, logbookd r5 and gmobile r1 were installed
+with `tools/update-phone.sh`: the main camera and video worked on them
+(below). The kernel package r37 is not built yet; its sources ran as #92.
 
 Sleep, with the SIM registered (weak signal, RSRP about -120 dBm) and WiFi
 connected, through elogind, RTC wake (#81 and #82):
@@ -652,9 +775,33 @@ connected, through elogind, RTC wake (#81 and #82):
 * not done: a libssc that doesn't let the accelerometer wake the phone (as
   stock: delivery without wakeup, except proximity).
 
+Main camera, tested on #91 (the r36 sources, installed with `kdev.sh`),
+then with the package r36 (#37):
+
+* raw capture (§3): the sensor's colour bars came through intact, and
+  camera frames at 4080x3072, 30 fps, without ECC or CRC errors or
+  violations;
+* libcamera: `cam -l` lists the camera; streams at 4080x3072 (10 fps),
+  1080p and 720p (30 fps);
+* Snapshot, by the user: the preview shows the camera, the right way up;
+  "a bit grainy with some RGB noise" in a dark room (§3, image quality).
+  On #91, Snapshot only saw the camera after PipeWire and WirePlumber were
+  restarted. On the normal boots since, PipeWire had it from login (#37:
+  the user recorded a video; #92: checked with `wpctl status`), so it was
+  most likely a root test capture holding the camera;
+* package r36 (#37), by the user: a video recorded in Snapshot, with
+  sound;
+* the torch (#92, the r37 sources), by the user with the Phosh toggle:
+  "working perfectly". `cam_ldo7` goes on with the torch and off after it.
+
+Not yet: photos (only video was reported); daylight; a camera running
+for a long time (temperature); the camera over sleep and resume;
+autofocus; the flash in photos; the torch while a camera runs (they share
+LDO7; asked for, not reported separately); the other three cameras.
+
 Other: headset mic (records silence), SD card, Bluetooth pairing and audio,
-gyro, SoC power collapse in suspend. Not started: cameras, fingerprint, NFC,
-USB host.
+gyro, SoC power collapse in suspend. Not started: the front, wide and macro
+cameras, fingerprint, NFC, USB host.
 
 Charging, to do (until then it stays as it is: at most 1 A into the battery,
 5 V only, which is the safe side):

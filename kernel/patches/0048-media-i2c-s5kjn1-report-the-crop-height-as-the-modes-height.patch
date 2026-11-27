@@ -1,0 +1,20 @@
+From: postmarketOS hawao port
+Subject: [PATCH] media: i2c: s5kjn1: report the crop height as the mode's height
+
+The crop rectangle had the mode's width as its height: 4080x4080 for the
+4080x3072 mode, taller than the pixel array. libcamera reads it as the
+sensor's analogue crop.
+---
+diff --git a/drivers/media/i2c/s5kjn1.c b/drivers/media/i2c/s5kjn1.c
+index a707cb740..8e4247a84 100644
+--- a/drivers/media/i2c/s5kjn1.c
++++ b/drivers/media/i2c/s5kjn1.c
+@@ -1079,7 +1079,7 @@ static int s5kjn1_get_selection(struct v4l2_subdev *sd,
+ 		sel->r.left = 0;
+ 		sel->r.top = 0;
+ 		sel->r.width = s5kjn1->mode->width;
+-		sel->r.height = s5kjn1->mode->width;
++		sel->r.height = s5kjn1->mode->height;
+ 		return 0;
+ 	default:
+ 		return -EINVAL;

@@ -1,0 +1,23 @@
+From: postmarketOS hawao port
+Subject: [PATCH] clk: qcom: gcc-sm6225: the CSI PHY timers' GPLL0 parent is out_even
+
+gcc_parents_4, used only by the CSI0/1/2 PHY timer RCGs, listed GPLL0
+(600 MHz) for P_GPLL0_OUT_EVEN (mux input 2), where downstream has
+gpll0_out_even (300 MHz). The hardware ran the timers at 300 MHz, but
+the clock framework rounded and reported 600 MHz. camss derives the CSI
+PHY settle count from that rate, so it programmed a settle time more
+than twice as long as intended.
+---
+diff --git a/drivers/clk/qcom/gcc-sm6225.c b/drivers/clk/qcom/gcc-sm6225.c
+index 83f66a12d..598439718 100644
+--- a/drivers/clk/qcom/gcc-sm6225.c
++++ b/drivers/clk/qcom/gcc-sm6225.c
+@@ -477,7 +477,7 @@ static const struct parent_map gcc_parent_map_4[] = {
+ static const struct clk_parent_data gcc_parents_4[] = {
+ 	{ .index = DT_BI_TCXO },
+ 	{ .hw = &gpll0.clkr.hw },
+-	{ .hw = &gpll0.clkr.hw },
++	{ .hw = &gpll0_out_even.clkr.hw },
+ 	{ .hw = &gpll4.clkr.hw },
+ 	{ .hw = &gpll3_out_even.clkr.hw },
+ };

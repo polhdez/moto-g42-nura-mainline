@@ -2,7 +2,7 @@
 # Kernel for the Motorola Moto G42 (hawao), based on the sm6225-mainline fork
 pkgname=linux-motorola-hawao
 pkgver=7.2.1
-pkgrel=35
+pkgrel=37
 pkgdesc="Motorola Moto G42 mainline kernel (sm6225-mainline fork)"
 arch="aarch64"
 _carch="arm64"
@@ -71,6 +71,15 @@ source="
 	0043-ASoC-codecs-wcd937x-count-every-RX-clock-user.patch
 	0044-ASoC-codecs-wcd937x-HPH-PDM-watchdog-with-HOLD_OFF-as-downstream.patch
 	0045-ASoC-codecs-aw88261-start-the-amp-with-the-stream-as-downstream.patch
+	0046-regulator-add-a-WL2864C-camera-PMIC-driver.patch
+	0047-i2c-qcom-cci-add-SM6225-and-a-switchable-pull-up-supply.patch
+	0048-media-i2c-s5kjn1-report-the-crop-height-as-the-modes-height.patch
+	0049-media-i2c-s5kjn1-power-up-and-down-in-the-vendors-order.patch
+	0050-clk-qcom-gcc-sm6225-the-CSI-PHY-timers-GPLL0-parent-is-out-even.patch
+	0051-media-qcom-camss-add-SM6225.patch
+	0052-arm64-dts-qcom-sm6225-add-CAMSS-and-CCI.patch
+	0053-arm64-dts-qcom-sm6225-motorola-hawao-add-the-main-camera.patch
+	0054-leds-flash-ocp81373-power-VIO-in-the-vendors-sequence.patch
 	$_config
 	"
 builddir="$srcdir/$_repository-$_commit"
@@ -147,5 +156,14 @@ fcfdd027a8f3c7feb3f7a631ec522745b953c96207e3947c7234a0740c489101ecbbfa5b2461ed2e
 f8eda2d54ca22b6e16070a6b7f32ec013f4ec50bbbd2d300f176ec7dd1efa28ba6745636ffd2ca6cbc499c835845637034eaba428c77b57383243e58db1dd90a  0043-ASoC-codecs-wcd937x-count-every-RX-clock-user.patch
 ea65f018446b812feca3c751172430054a20f510e2bea85ee08dd7bf064aaaa04802ab7b814eae38f4c94c93a6328e6fa9d9aadce053098facb960d1d4b3d2a2  0044-ASoC-codecs-wcd937x-HPH-PDM-watchdog-with-HOLD_OFF-as-downstream.patch
 baa81f99d21533569a96ca25edffccf398b0c11afeebcbc511a0177c9ccd5ac556ae094f2324c38b64edff0c493525ed39aa4ae40d8470865c1fad4e0e69562b  0045-ASoC-codecs-aw88261-start-the-amp-with-the-stream-as-downstream.patch
-2939a95fb44f8a214bc5954c582013a6d4f2c6ffa64e45ae7934283a8ccc4a50a9150e362111795d811cd4bd13a2e42dce42758e089939ba7ea4764348d18148  config-motorola-hawao.aarch64
+e78d6430e54b6361079ab5a89d492bd78d83578c50306e550826743bb1f345183fd42bba837c95a927b750f74535c21aebf216676d1258150a04e059cb411bef  0046-regulator-add-a-WL2864C-camera-PMIC-driver.patch
+68754bb46812162e93f3b72e2f1cc8190b16caa91ab20e061f027e6920f530a09136467ab0e29c19bc990f552dd0a4e22792d01ba62ee94ce35e6ae3c65f1e43  0047-i2c-qcom-cci-add-SM6225-and-a-switchable-pull-up-supply.patch
+d849ae16e38c254ccc3201ec003c029bd3051a304656da32472d8f8fb8f6af03c6ded5f65f75ca797d84154128e1431d1dccc7c4108aa0e5222780b0d24dfda9  0048-media-i2c-s5kjn1-report-the-crop-height-as-the-modes-height.patch
+02cb5c67795027b6f6b24f87e46e7a24a692b19e6a956fcd799c3fb1e2d44ab96167727ba60f9719a7339969390e116e45f87140cc187d40b618e04d54abb04a  0049-media-i2c-s5kjn1-power-up-and-down-in-the-vendors-order.patch
+1fac7444217e10cd24154116b8854a393e0c5f9e025c09467487ed19b99464470f89bad01656b36a1289374dc35f49879f393d642267e02a3b55dbbe3a24b2d0  0050-clk-qcom-gcc-sm6225-the-CSI-PHY-timers-GPLL0-parent-is-out-even.patch
+22b69a43d5ace278e52bb2e979b0676bbd13dddadca74e848bbdd3568b5b413b189def1d093750b81cb6c7e71e93cd74efc582b3e286467ddccbb5ee0ead1a85  0051-media-qcom-camss-add-SM6225.patch
+a7bc47628d2300042de4a8ea112d4b8ca9da7df771357ce0ba5cbf273ebb66f6222bd3f6be48b552799fb12b5b6b711e670b466f616896da8ad3016beb6d3352  0052-arm64-dts-qcom-sm6225-add-CAMSS-and-CCI.patch
+d77a35e25289ee7d27c5392345fe6a306e2736c18298982e2fd9d38f97b70beed8c793fd5817f8a1bf042e7cdc649e20f576dab5aa3c38fcf4f639c9f640c162  0053-arm64-dts-qcom-sm6225-motorola-hawao-add-the-main-camera.patch
+777db588f87be55bf3075a533310084dd4c1e96d4fba9b697c51ed2b57cd3592eff7d0cd2353ee46bf6bb98a76259dbbedf4c2c62de490fb508935d97c24e124  0054-leds-flash-ocp81373-power-VIO-in-the-vendors-sequence.patch
+f22e95c9a5708b560e3595f6170f7ac39103a978db29b53264950774c1a720500cb5bde1f60ccdf3ea2e0cb90068fc60537ee8c525880bed442dda9e6f359f3b  config-motorola-hawao.aarch64
 "
