@@ -661,9 +661,9 @@ output.
 ## 8. Still to test
 
 What was only simulated, only built, or not seen on the phone yet. Last
-tested kernel: 7.2.1 #92, the r37 sources installed with
-`tools/dev/kdev.sh` (the torch, below); before it #37, the package r36
-(the main camera). Earlier: #85, the r33 sources (headphone jack: plugs
+tested kernel: 7.2.1 #38, the package r37 (the main camera and the torch,
+below); before it #92, the same sources installed with
+`tools/dev/kdev.sh`, and #37, the package r36. Earlier: #85, the r33 sources (headphone jack: plugs
 while the buses were idle and while awake, playback switching), and #33,
 the package r32 (the calls ran on #84: the r31 sources plus test-only
 prints).
@@ -743,7 +743,8 @@ was installed with `tools/update-phone.sh`; device r20, callaudiod r2 and
 kernel r33 were not installed as packages then. On 2026-11-27 kernel r36
 (#37), device r21, callaudiod r3, logbookd r5 and gmobile r1 were installed
 with `tools/update-phone.sh`: the main camera and video worked on them
-(below). The kernel package r37 is not built yet; its sources ran as #92.
+(below). The kernel package r37 (#38) followed, also with
+`update-phone.sh`.
 
 Sleep, with the SIM registered (weak signal, RSRP about -120 dBm) and WiFi
 connected, through elogind, RTC wake (#81 and #82):
@@ -792,7 +793,8 @@ then with the package r36 (#37):
 * package r36 (#37), by the user: a video recorded in Snapshot, with
   sound, and photos;
 * the torch (#92, the r37 sources), by the user with the Phosh toggle:
-  "working perfectly". `cam_ldo7` goes on with the torch and off after it.
+  "working perfectly". `cam_ldo7` goes on with the torch and off after it;
+* package r37 (#38), by the user: the camera and the torch work.
 
 Not yet: daylight; a camera running
 for a long time (temperature); the camera over sleep and resume;
