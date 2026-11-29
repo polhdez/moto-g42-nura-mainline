@@ -275,6 +275,7 @@ this file; they stay in `../../../backup/` on the host.
 | Bluetooth: commands time out after idle | boot 5: `Can't read local name … (110)`; IBS wake never acked | 71d5f5b7fa0b binding, 4247b60b283f hci_qca qcom,no-host-sleep (0020), 778a0e7a6460 DTS. `qcom,no-inband-sleep` was tried first and did not help (dropped) | boot 7 (713474d3…): no sleep sent, wake acked |
 | Bluetooth: hci0 up but not in mgmt (`Index list with 0 items`) | boot 7, bluetooth dyndbg: pmOS bootmac (udev) runs `btmgmt public-addr` with an address made up from a hash, over the real one from the handoff; the address change leaves hci0 in HCI_CONFIG, hidden from mgmt | rootfs: /etc/udev/rules.d/90-bootmac-bluetooth.rules -> /dev/null (not a kernel change) | boot 7 + reboot: hci0 listed and powered, scan finds devices, address == handoff |
 | Charging: bq256xx "Not charging", empty second supply | boot 4/5 | 02cb70e92a3a + f79862400225 tusb320 (0014), 78254e996640 + aecb45342935 bq256xx SGM41542 Motorola policy (0006, on perpetua's bq256xx fixes), a1129489282d DTS (zones, power-supplies, USB extcon) | boot 7: SDP detected, battery Charging; USB now starts after the charger's detection |
+| GPU: GNOME Mobile choppy at the start of animations (pmOS, 7.3.0) | 2026-11-29, 90 s of DRM fdinfo + devfreq samples: neither the GPU nor gnome-shell's main thread saturates over a second (overview: GPU 67% busy at ~1 GHz, ~11 ms/frame; shell thread at most 64% of a 2.4 GHz core), but between bursts the clock sits at 320-600 MHz and msm's simple_ondemand samples every 50 ms (raises above 50% busy), so the first frames of a gesture render at a third of the clock. Stock KGSL (msm-adreno-tz) samples every 10 ms (los-kernel kgsl_pwrscale.c:962, KGSL_GOVERNOR_CALL_INTERVAL 10000 us), and jumps to the top level after 50 ms busy in a window. | 04d28e51ee1c drm/msm/adreno: let a GPU set its devfreq sampling period (A610: 10 ms; tag hawao/v7.3-r2) | pmOS, by hand: min_freq 1114.8 MHz smoother (user); then min_freq 320 MHz + polling_interval 10 smoother (user). The kernel change itself not yet booted |
 
 ## To do
 
@@ -303,6 +304,18 @@ this file; they stay in `../../../backup/` on the host.
   `Droidloom SurfaceFlinger bridge disconnected: peer closed the protocol
   connection` from the Android cell. Next time: leave it frozen and read
   deniald's thread stacks and the GPU state while it hangs.
+
+- GPU clock (pmOS, possible improvement): a udev rule in
+  device-motorola-hawao could also set a floor on the GPU clock, e.g.
+  `ACTION=="add", SUBSYSTEM=="devfreq", KERNEL=="5900000.gpu",
+  ATTR{min_freq}="600000000"`. With the kernel's 10 ms sampling this may
+  not be needed. Only if GNOME Mobile still stutters: find the lowest of
+  600 / 785 MHz that feels smooth (user check), then compare battery
+  drain idle and while scrolling with and without it. The GPU powers off
+  when idle, so a floor should cost power only while it works (unmeasured).
+  Stock's other rule, the jump to the top clock after 50 ms of busy time
+  in one window (governor_msm_adreno_tz.c, CEILING), is the kernel-side
+  alternative. pmOS-only; Denial would need its own (phonewave tail).
 
 ## Debug access
 
