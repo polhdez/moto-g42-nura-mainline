@@ -7,8 +7,8 @@
 #   ARCH=arm64 LLVM=1 devices/config hawao <objdir>
 pkgname=linux-motorola-hawao
 pkgver=7.3.0
-pkgrel=0
-_tag="hawao/v7.3-r1"
+pkgrel=1
+_tag="hawao/v7.3-r2"
 pkgdesc="Motorola Moto G42 kernel (linux-perpetua)"
 arch="aarch64"
 _carch="arm64"
@@ -78,6 +78,6 @@ package() {
 }
 
 sha512sums="
-16790ab14343ffb4c57ca2fc997fa7cdc1902e1a7d939cf3dc56a890e41464f60469d63552e93c6f70adf698467b7f3fdf1f5807f93966c7184b8b14fd7977c7  linux-motorola-hawao-v7.3-r1.tar.gz
+5e7cbe01d92be8af23d942343582934ad7e031b3d187982e34b9cabfea180bb181cf27cb21ec7b9ddbe022e5d2b196bc92bb7eb163e43d98cbe1630074e0b6eb  linux-motorola-hawao-v7.3-r2.tar.gz
 ff47dc938a651fa1f0ebe2ca94b74a4fad748e48f22235aae045993009031470babe90c20b05d9adc8593cfe506f032fefa236f361d19727b28ef419c5ef8b7d  config-motorola-hawao.aarch64
 "
