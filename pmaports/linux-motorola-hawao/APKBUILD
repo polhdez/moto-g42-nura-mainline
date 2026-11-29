@@ -1,15 +1,21 @@
 # Reference: <https://postmarketos.org/vendorkernel>
-# Kernel for the Motorola Moto G42 (hawao), based on the sm6225-mainline fork
+# Kernel for the Motorola Moto G42 (hawao): linux-perpetua's hawao branch,
+# the kernel Denial runs too. Changes go there, not here; each release is a
+# tag hawao/v<kernel>-r<n> on that branch.
+#
+# config-motorola-hawao.aarch64 is what that tag's devices/config writes:
+#   ARCH=arm64 LLVM=1 devices/config hawao <objdir>
 pkgname=linux-motorola-hawao
-pkgver=7.2.1
-pkgrel=37
-pkgdesc="Motorola Moto G42 mainline kernel (sm6225-mainline fork)"
+pkgver=7.3.0
+pkgrel=0
+_tag="hawao/v7.3-r1"
+pkgdesc="Motorola Moto G42 kernel (linux-perpetua)"
 arch="aarch64"
 _carch="arm64"
 _flavor="motorola-hawao"
-url="https://gitlab.nura.eco/sm6225-mainline/kernels/linux-v.7.2.1"
+url="https://github.com/polhdez/linux-perpetua"
 license="GPL-2.0-only"
-options="!strip !check !tracedeps pmb:cross-native pmb:kconfigcheck-waydroid"
+options="!strip !check !tracedeps pmb:cross-native"
 makedepends="
 	bison
 	clang
@@ -29,60 +35,12 @@ makedepends="
 	zstd
 	"
 
-_repository="linux-v.7.2.1"
-_commit="f5a976a8334c7563137352eaafe8d49a2a3b8c6a"
 _config="config-$_flavor.$arch"
 source="
-	$pkgname-$_commit.tar.gz::https://gitlab.nura.eco/sm6225-mainline/kernels/$_repository/-/archive/$_commit.tar.gz
-	0001-arm64-allow-extending-the-bootloader-command-line.patch
-	0002-arm64-dts-qcom-add-Motorola-Moto-G42-hawao.patch
-	0003-soc-qcom-match-qcom-khaje-root-compatible.patch
-	0004-rpmsg-glink-dont-unregister-rpdev-on-destroy_ept.patch
-	0005-power-supply-add-SM5602-fuel-gauge-driver.patch
-	0006-power-supply-bq256xx-add-SGM41542-with-Motorolas-charging-policy.patch
-	0007-drm-panel-add-Visionox-VTDR6110C-panel-driver.patch
-	0008-clk-qcom-dispcc-sm6225-dont-register-sleep-xo-branches.patch
-	0009-Input-edt-ft5x06-handle-FocalTech-FTS-frames-like-vendor-driver.patch
-	0010-ASoC-q6afe-handle-LPASS-core-HW-vote-responses.patch
-	0011-ASoC-qcom-sm8250-Moto-G42-primary-MI2S-amps.patch
-	0012-clk-qcom-alpha-pll-handle-Lucid-updates-without-update-bypass.patch
-	0014-extcon-usbc-tusb320-report-source-current-as-power-supply.patch
-	0018-rpmsg-glink-keep-channel-references-balanced-across-reopen.patch
-	0019-ASoC-codecs-wcd937x-let-the-codec-runtime-suspend.patch
-	0020-Bluetooth-hci_qca-optionally-keep-the-host-side-of-IBS-awake.patch
-	0021-leds-flash-add-OCP81373-AW36514-torch-driver.patch
-	0022-usb-dwc3-qcom-legacy-restore-QSCRATCH-on-resume.patch
-	0023-serial-qcom-geni-power-down-the-SE-in-system-suspend.patch
-	0024-soc-qcom-smp2p-only-reset-inbound-state-on-remote-restart.patch
-	0025-soc-qcom-add-SMP2P-sleep-state-driver.patch
-	0026-soundwire-ASoC-lpass-macros-drop-the-fork-runtime-PM-holds.patch
-	0027-arm64-dts-qcom-sm6225-add-MPM-RPM-master-stats-and-sleepstate.patch
-	0028-soc-qcom-add-a-Motorola-unit-info-driver-for-the-modem.patch
-	0029-ASoC-qdsp6-add-voice-call-driver.patch
-	0034-misc-fastrpc-resume-interrupted-calls.patch
-	0035-usb-dwc3-qcom-legacy-no-register-access-while-suspended.patch
-	0036-soc-qcom-add-the-stock-watchdog-driver.patch
-	0037-usb-dwc3-qcom-legacy-no-default-VBUS-in-peripheral-mode.patch
-	0038-serial-qcom-geni-handle-interrupts-until-the-port-is-shut-down.patch
-	0039-ASoC-qdsp6-q6voice-add-mute-controls.patch
-	0040-soc-qcom-pd-mapper-the-SM6225-modem-serves-tms-pdr_enabled.patch
-	0041-ASoC-codecs-lpass-tx-macro-arm-the-SoundWire-wake-up-as-downstream.patch
-	0042-ASoC-qcom-sm8250-hawao-power-playback-down-when-the-front-end-closes.patch
-	0043-ASoC-codecs-wcd937x-count-every-RX-clock-user.patch
-	0044-ASoC-codecs-wcd937x-HPH-PDM-watchdog-with-HOLD_OFF-as-downstream.patch
-	0045-ASoC-codecs-aw88261-start-the-amp-with-the-stream-as-downstream.patch
-	0046-regulator-add-a-WL2864C-camera-PMIC-driver.patch
-	0047-i2c-qcom-cci-add-SM6225-and-a-switchable-pull-up-supply.patch
-	0048-media-i2c-s5kjn1-report-the-crop-height-as-the-modes-height.patch
-	0049-media-i2c-s5kjn1-power-up-and-down-in-the-vendors-order.patch
-	0050-clk-qcom-gcc-sm6225-the-CSI-PHY-timers-GPLL0-parent-is-out-even.patch
-	0051-media-qcom-camss-add-SM6225.patch
-	0052-arm64-dts-qcom-sm6225-add-CAMSS-and-CCI.patch
-	0053-arm64-dts-qcom-sm6225-motorola-hawao-add-the-main-camera.patch
-	0054-leds-flash-ocp81373-power-VIO-in-the-vendors-sequence.patch
+	$pkgname-${_tag#*/}.tar.gz::$url/archive/refs/tags/$_tag.tar.gz
 	$_config
 	"
-builddir="$srcdir/$_repository-$_commit"
+builddir="$srcdir/linux-perpetua-${_tag%%/*}-${_tag#*/}"
 
 prepare() {
 	default_prepare
@@ -91,18 +49,20 @@ prepare() {
 
 build() {
 	unset LDFLAGS
-	# -@: the overlay in dtbo_a resolves &soc through __symbols__,
-	# Motorola ABL refuses to boot if the overlay cannot be applied.
-	make ARCH="$_carch" LLVM=1 DTC_FLAGS=-@ \
+	# The image carries sm6225-motorola-hawao.dtb and boots it in place of
+	# the bootloader's tree (CONFIG_ARM64_FDT_HANDOFF). The loader tree is
+	# built with -@ by its own Makefile entry: the overlay in dtbo applies
+	# to it through __symbols__, or the bootloader refuses to boot.
+	make ARCH="$_carch" LLVM=1 \
 		KBUILD_BUILD_VERSION="$((pkgrel + 1))-$_flavor"
 }
 
 package() {
-	mkdir -p "$pkgdir"/boot
 	# Flat Image: Motorola ABL resets on gzip-compressed kernels
 	install -Dm644 "$builddir/arch/arm64/boot/Image" "$pkgdir/boot/vmlinuz"
-	install -Dm644 "$builddir/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao.dtb" \
-		"$pkgdir/boot/dtbs/qcom/sm6225-motorola-hawao.dtb"
+	# What vendor_boot carries for the bootloader (deviceinfo_dtb)
+	install -Dm644 "$builddir/arch/arm64/boot/dts/qcom/sm6225-motorola-hawao-loader.dtb" \
+		"$pkgdir/boot/dtbs/qcom/sm6225-motorola-hawao-loader.dtb"
 
 	make modules_install \
 		ARCH="$_carch" LLVM=1 \
@@ -118,52 +78,6 @@ package() {
 }
 
 sha512sums="
-f8b9677542b1d477401d0cb2c2f3586898fc8490ca084b113172cb44d2a78b9e67192b6b1d92033ad939fcf0c260fb23de011f6aea9684e4e3d95c313f700d1a  linux-motorola-hawao-f5a976a8334c7563137352eaafe8d49a2a3b8c6a.tar.gz
-ff41ff4337cb7438166dc46c7e674708127225d48715f2872e3ac264e66a5a758c830e43ad34e2759236b00d8a064ef6d165432acc71dc4c408a1be054b1e953  0001-arm64-allow-extending-the-bootloader-command-line.patch
-02369d5273cd7faefe46c8f36e8bbc0beb9a319e6b52d75b869dafc7bd8673379f745d603b80e3b009b14c7b8d689c727ed3011d24e3b2002e77407dea57c8c4  0002-arm64-dts-qcom-add-Motorola-Moto-G42-hawao.patch
-3d821585e4d42d6cbb24d953361611642c7c2138d2e653980933c268747c4709766db08b3174c4aa28df91d7f4569a332bacd65ce6bb8dd4853116a96f9304bb  0003-soc-qcom-match-qcom-khaje-root-compatible.patch
-f7ebc9c441a86a76258971a8e4759ca03fd5b2d3370c4697a98e78b8ed79e7c0ab0ce3677ff2463d988911ac329bd0bdad9528f6058bbad33c2f56f05b9c3959  0004-rpmsg-glink-dont-unregister-rpdev-on-destroy_ept.patch
-5f4914609a34d097b2a9dfaffdbf15093ba6b0ff7a5eda1891bdce46e59b68d182dd370e199daa7fb9adf8722e96c4b2cd1b3ae4d47eeec8a5010ae54dd91e38  0005-power-supply-add-SM5602-fuel-gauge-driver.patch
-9a2ddbec2fe2e76a374f27e26b75d0a9cdc86b786c8baa2f500b5467d940d8602bab53f730ebf4337fbe6486e1178ed23ce3a406122efcca94c56cc87e9d6916  0006-power-supply-bq256xx-add-SGM41542-with-Motorolas-charging-policy.patch
-51361cdb733b7f95c89cea756ff561b4930fbd6b49fd6975e92f1b2aab41c796d25a3adbb20b3632d0431b3cb38f1a2c29399325988b8d49c96a0430152e39a6  0007-drm-panel-add-Visionox-VTDR6110C-panel-driver.patch
-b492c2f150391e4d32f0878baac3c4147e7282fea266d149087faec1d94a7e3a7b8c4d630e0290e0a6d9ca154e19a693a9a299c4330b53a9cae5793ccdb76b30  0008-clk-qcom-dispcc-sm6225-dont-register-sleep-xo-branches.patch
-e647b11c5d819a3b76f5484201cf48de1198d2aee9a78f92f5739d58d007b90d96e72264a4286cbf42329cabbb98af9a90b432ca6feaf37ad00a5e80cb45956a  0009-Input-edt-ft5x06-handle-FocalTech-FTS-frames-like-vendor-driver.patch
-3be0f263f58f7ce1accd4903ddf1c94eebc575542d70e990057e20ac04ac8d867ae46e22bd257a271e95db012ee1912a24d2d2b6ba21413bf8dfae1ad74db5f2  0010-ASoC-q6afe-handle-LPASS-core-HW-vote-responses.patch
-7d57c106edb1aff6f81aae2efdd411f88ac7c59a2b5fe3a63b95def3ffdf1bdc6f42cbff7a9ed68d9acc642ee6bf419b6bbb220567e1a4a4934b6209a1900c29  0011-ASoC-qcom-sm8250-Moto-G42-primary-MI2S-amps.patch
-2cf5766062668eb701de30e40b2250a798d0441e90e1e64c2cae3792a6b38010eaf507ccc1cf32c42862e86cc3ab5179c51b927c7d01ab109f4e7e09801a8468  0012-clk-qcom-alpha-pll-handle-Lucid-updates-without-update-bypass.patch
-7ef33ba64c49d2a7b6858385cf70303b836befaa8b2c5e9bd23ce132b99585d8dcc74676692c1614d78e5e78032cf0a143a6696479cbf164173be7fce7fb1aa8  0014-extcon-usbc-tusb320-report-source-current-as-power-supply.patch
-11523286e4e371e91cd37ce7eed0512660dd270bef4fad8037de444326533633bb0e81da5d04716e987087c6f9130d2526146b66f770c12909e49eacafb0d939  0018-rpmsg-glink-keep-channel-references-balanced-across-reopen.patch
-5dd68b46ef4e36e8de39c7ebc1467ac370c404fd820383aa12f757a2125748bf4a4f8407805ceaf1cb8bdae2d4240d99f45d90953b1bb679f6e95d9091e412fc  0019-ASoC-codecs-wcd937x-let-the-codec-runtime-suspend.patch
-e169c3720243623d5c89b0ca954cac9c86e027eca14cef7933d39f5ad3da63849f37e0388f31951743fde6b08c3bb7f91b7b4ad4e72e2861ead4e0874990df32  0020-Bluetooth-hci_qca-optionally-keep-the-host-side-of-IBS-awake.patch
-3033ed5836fbdb00eae42ddb291b36895d92631db621398cbf13f373bd646a31eaa5505570a0c92b735b4e3fda47b9fae32d429db33b64ac08e8843ce0ceb1d7  0021-leds-flash-add-OCP81373-AW36514-torch-driver.patch
-5d47612c62036bff8f2ca30c2c6dcb2c50742b2915557f7e162505c718624a73eb11bb9038540a6eb4bbbf44b6a77534db087c29c0c47d491cb8a6d6b90b3fe0  0022-usb-dwc3-qcom-legacy-restore-QSCRATCH-on-resume.patch
-13e560cbfb0ca775574334157d84274df72480ceb32ea990845ed33f5363be4678d6e9d10f2df8dc2cbe2565878037a7d8dd30cd16ca4eaaf38c12f24df7b1dd  0023-serial-qcom-geni-power-down-the-SE-in-system-suspend.patch
-4978d7bc6d77ada540ae8a9254560492e48539dcf9147909ffa91ffc95c1465c6a637149627a541c3efc30779ae7b002485aa9b6c4457070f88be8083cf6760e  0024-soc-qcom-smp2p-only-reset-inbound-state-on-remote-restart.patch
-e125b78564c46495bfdbafda84c7a5b70818dcbfcbea5abe6eee894337c7d187a396d92067b75b2de22b114817208917a29df3e372bf123f946f5b2a33240820  0025-soc-qcom-add-SMP2P-sleep-state-driver.patch
-0e2e57b1ee4ddc77373343a5739ac54dd0e57bcba84e2b4e31b17390f5d2ae302dc3c2a1788c2d88a27e38d6eaae3a175034fff70267d4fbcb362665006d0c25  0026-soundwire-ASoC-lpass-macros-drop-the-fork-runtime-PM-holds.patch
-f32beb2a2d251ebabca0e65b9b54794f91eb3694af97efd525d403412d8d557cdc53045313f9baba9771cd77afdf573b01441feddcbc2a68ea46b540733e81e3  0027-arm64-dts-qcom-sm6225-add-MPM-RPM-master-stats-and-sleepstate.patch
-3a01d535e9bd608b91e0ac1664fd4ff3e9ddc53914117346b081fa26f677e6c6bd0bc83026cc47d4aebeb8191eb9234887d8f933fc8e4b257f6d7efe6a6e179d  0028-soc-qcom-add-a-Motorola-unit-info-driver-for-the-modem.patch
-be6b5cb2ad3efdb658dcdcd513f569c7d9ad38c9687c7708f44d934e1a9caf02f9e8994501c2bf07954f289dfa7373bae5aef69192ec1575f9a1774e8e7cdeb5  0029-ASoC-qdsp6-add-voice-call-driver.patch
-c8c36b6653d4dfb0bdee89bba6ed135a0c23383202128b7a37a061af0d98fc4764ea1473f292a2c38cb1d3a2c27b8161a88d202b2a6988f39970a96d15530484  0034-misc-fastrpc-resume-interrupted-calls.patch
-9add77a875ffb00d21c3eae3c3cbeb9ee53f615e777556c277c9492e844e41a9496773df056abf51619b32ffcef18a7032245a6cc839d545fe2a7ef05cb179b7  0035-usb-dwc3-qcom-legacy-no-register-access-while-suspended.patch
-680f52a6ac7dfbd1aa27f9a53d946934950d995e514ac5be5383b3a1ef600ad5e6a2f227a3624a63e23fe6c0d1a2675b7e0c88bdfd315351afa1e85a21b8f7ca  0036-soc-qcom-add-the-stock-watchdog-driver.patch
-56eb1335389959057323269ad41a6265df77589e46665b8115423970f67795f401c918368e131b6ab8b6514b6879771116c59ba85e14baa0de51b98f320db6ba  0037-usb-dwc3-qcom-legacy-no-default-VBUS-in-peripheral-mode.patch
-768fd47ad09708c1f42270093ec791d7ec62c131ee2ec01c90f2c5fa9762a7d72e0fdb7e41b4b671d36db57ff5c0286570492bb83fcc418a6a6bdf31e69cb8a8  0038-serial-qcom-geni-handle-interrupts-until-the-port-is-shut-down.patch
-c91751f00f8929ead1748d609f0c426e37b5170bfa1826422f290e46c6673c524ab2215e20ff4a6f83b5590f5be1613438408cfc68556a8c67c4b36c3c87b894  0039-ASoC-qdsp6-q6voice-add-mute-controls.patch
-6c8b30d5a2976512256a49cfe23c8bf9e80c299dac0164a792d38bb94fd7d82800fcfa6fb4855fc6690adb57bd2051c5f943af80b396d5aa074f8d61447c13a8  0040-soc-qcom-pd-mapper-the-SM6225-modem-serves-tms-pdr_enabled.patch
-5f9280bb962c0613059a9e8f764d1bebe0d0e956bcd99999d154a84b71566558493717453eb02b6155fc88c6cbc89f411ec27c559d9a894e38067060b3a2d002  0041-ASoC-codecs-lpass-tx-macro-arm-the-SoundWire-wake-up-as-downstream.patch
-fcfdd027a8f3c7feb3f7a631ec522745b953c96207e3947c7234a0740c489101ecbbfa5b2461ed2ec13e2c8ba6d2af2ecabcfb694e0cd8ce6bdca41013aa091f  0042-ASoC-qcom-sm8250-hawao-power-playback-down-when-the-front-end-closes.patch
-f8eda2d54ca22b6e16070a6b7f32ec013f4ec50bbbd2d300f176ec7dd1efa28ba6745636ffd2ca6cbc499c835845637034eaba428c77b57383243e58db1dd90a  0043-ASoC-codecs-wcd937x-count-every-RX-clock-user.patch
-ea65f018446b812feca3c751172430054a20f510e2bea85ee08dd7bf064aaaa04802ab7b814eae38f4c94c93a6328e6fa9d9aadce053098facb960d1d4b3d2a2  0044-ASoC-codecs-wcd937x-HPH-PDM-watchdog-with-HOLD_OFF-as-downstream.patch
-baa81f99d21533569a96ca25edffccf398b0c11afeebcbc511a0177c9ccd5ac556ae094f2324c38b64edff0c493525ed39aa4ae40d8470865c1fad4e0e69562b  0045-ASoC-codecs-aw88261-start-the-amp-with-the-stream-as-downstream.patch
-e78d6430e54b6361079ab5a89d492bd78d83578c50306e550826743bb1f345183fd42bba837c95a927b750f74535c21aebf216676d1258150a04e059cb411bef  0046-regulator-add-a-WL2864C-camera-PMIC-driver.patch
-68754bb46812162e93f3b72e2f1cc8190b16caa91ab20e061f027e6920f530a09136467ab0e29c19bc990f552dd0a4e22792d01ba62ee94ce35e6ae3c65f1e43  0047-i2c-qcom-cci-add-SM6225-and-a-switchable-pull-up-supply.patch
-d849ae16e38c254ccc3201ec003c029bd3051a304656da32472d8f8fb8f6af03c6ded5f65f75ca797d84154128e1431d1dccc7c4108aa0e5222780b0d24dfda9  0048-media-i2c-s5kjn1-report-the-crop-height-as-the-modes-height.patch
-02cb5c67795027b6f6b24f87e46e7a24a692b19e6a956fcd799c3fb1e2d44ab96167727ba60f9719a7339969390e116e45f87140cc187d40b618e04d54abb04a  0049-media-i2c-s5kjn1-power-up-and-down-in-the-vendors-order.patch
-1fac7444217e10cd24154116b8854a393e0c5f9e025c09467487ed19b99464470f89bad01656b36a1289374dc35f49879f393d642267e02a3b55dbbe3a24b2d0  0050-clk-qcom-gcc-sm6225-the-CSI-PHY-timers-GPLL0-parent-is-out-even.patch
-22b69a43d5ace278e52bb2e979b0676bbd13dddadca74e848bbdd3568b5b413b189def1d093750b81cb6c7e71e93cd74efc582b3e286467ddccbb5ee0ead1a85  0051-media-qcom-camss-add-SM6225.patch
-a7bc47628d2300042de4a8ea112d4b8ca9da7df771357ce0ba5cbf273ebb66f6222bd3f6be48b552799fb12b5b6b711e670b466f616896da8ad3016beb6d3352  0052-arm64-dts-qcom-sm6225-add-CAMSS-and-CCI.patch
-d77a35e25289ee7d27c5392345fe6a306e2736c18298982e2fd9d38f97b70beed8c793fd5817f8a1bf042e7cdc649e20f576dab5aa3c38fcf4f639c9f640c162  0053-arm64-dts-qcom-sm6225-motorola-hawao-add-the-main-camera.patch
-777db588f87be55bf3075a533310084dd4c1e96d4fba9b697c51ed2b57cd3592eff7d0cd2353ee46bf6bb98a76259dbbedf4c2c62de490fb508935d97c24e124  0054-leds-flash-ocp81373-power-VIO-in-the-vendors-sequence.patch
-f22e95c9a5708b560e3595f6170f7ac39103a978db29b53264950774c1a720500cb5bde1f60ccdf3ea2e0cb90068fc60537ee8c525880bed442dda9e6f359f3b  config-motorola-hawao.aarch64
+16790ab14343ffb4c57ca2fc997fa7cdc1902e1a7d939cf3dc56a890e41464f60469d63552e93c6f70adf698467b7f3fdf1f5807f93966c7184b8b14fd7977c7  linux-motorola-hawao-v7.3-r1.tar.gz
+ff47dc938a651fa1f0ebe2ca94b74a4fad748e48f22235aae045993009031470babe90c20b05d9adc8593cfe506f032fefa236f361d19727b28ef419c5ef8b7d  config-motorola-hawao.aarch64
 "

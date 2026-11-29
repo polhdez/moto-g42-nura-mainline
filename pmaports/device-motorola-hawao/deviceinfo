@@ -7,7 +7,9 @@ deviceinfo_name="Motorola Moto G42"
 deviceinfo_manufacturer="Motorola"
 deviceinfo_codename="motorola-hawao"
 deviceinfo_year="2022"
-deviceinfo_dtb="qcom/sm6225-motorola-hawao"
+# The bootloader's tree in vendor_boot; the kernel boots the one built into
+# its image (linux-perpetua's FDT handoff)
+deviceinfo_dtb="qcom/sm6225-motorola-hawao-loader"
 deviceinfo_arch="aarch64"
 
 # Device related

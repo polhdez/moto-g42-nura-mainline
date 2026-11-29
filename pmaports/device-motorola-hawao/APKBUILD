@@ -3,14 +3,14 @@ maintainer=""
 pkgname=device-motorola-hawao
 pkgdesc="Motorola Moto G42"
 pkgver=1
-pkgrel=21
+pkgrel=22
 url="https://postmarketos.org"
 license="MIT"
 arch="aarch64"
 options="!check !archcheck"
 depends="
 	alsa-ucm-conf
-	linux-motorola-hawao>=7.2.1-r31
+	linux-motorola-hawao>=7.3.0
 	android-tools-mkbootimg
 	hexagonrpcd
 	hexagonrpcd-udev
@@ -123,12 +123,13 @@ openrc() {
 
 nonfree_firmware() {
 	pkgdesc="Remoteproc, GPU, WiFi, Bluetooth and sensor firmware (from the device)"
-	depends="firmware-motorola-hawao firmware-motorola-hawao-sensors linux-firmware-ath10k"
+	# >=1-r4: the .mdt names linux-perpetua asks for
+	depends="firmware-motorola-hawao>=1-r4 firmware-motorola-hawao-sensors linux-firmware-ath10k"
 	mkdir "$subpkgdir"
 }
 
 sha512sums="
-3f542d866e9408cc6c4fe2df2f0309b9f12dff19f17bbe73059ab3f5928beb1d8aca321c1eb39a97eec0d9249dac616315ebc3ce8752243df7e683a90139d7f2  deviceinfo
+f145722d6d6fa56f10094ccad3431af864c62ba168c08bd20665264c6b8d92496749e2cfa2405c1a57f0c130035ee834ff6a157b37a6b217e9170e97a013fb46  deviceinfo
 99d564a23231b840bb3cf912557ca1855c54521a9ead77f35f614312bb51a91fc424c1b8ad9ed50cd4271d1e624f0a5d3be6ffbe2a4353f405737710f4f5a3fd  kernel-cmdline.conf
 20de0b0a78a3cebce2f16fe33283a4ad2526ba0b14dd52c7926f2f079e829f2ad3e8964dcb7acc77e93fdf4cbfa287486b06b7651c3830ca82c577931c5b3ee8  dtbo.dts
 d1e9159da4f6d6279a3ca7481eb7905f2df9354973855cc9d3bbccdfbdd511189e6f612dd5d194e798176961ed71ad47905eca60c768cac8721eef69ca14c153  dtbo.img
@@ -136,7 +137,7 @@ d1e9159da4f6d6279a3ca7481eb7905f2df9354973855cc9d3bbccdfbdd511189e6f612dd5d194e7
 0ebfa1329f2bf27a5ebe9fa7d7f4f20621ab0e457937fbdbda09cace535f8e5c2f26445f8a6f532631d4321be61758693af2245517f3f78207219e18fb6ff2d4  zz-motorola-hawao.pa
 aca3b316d040a51b946397fc5a95df654cfde71886d4b54c9a81b802d0ae1b9da927d3c0839693b4246c3855f483bd60bf0f2e21517e834ad2fbd3af4c175ebd  90-motorola-hawao-modem.rules
 b263db02a8e79db58ca6eaab1cd7e1b59261d34ff8deab40ad0b7a92f563d57cc00c6ace802e38eb2f0300874adb13112a1bf297f9a512bf19caee598bf5ca89  hawao.conf
-6c5d7936db4bf518ae106b5ee9df6333280619ef1e0571f23ac3d663802d9bc5f79b0c4fc1ffa370d19eeceaf3f231bb2988ed6e39ca8a297ecde5e975ce5389  HiFi.conf
+4d9c1d7626af8d389a5e099f350c64e1551acce47ec4de18107fa31320f5c53b2883523d703e17044b17c169a30b502952c452faaaafbebdbb377306d5641e44  HiFi.conf
 e7a6b534313460050edb13d918ad7e4f3eba69191362e13a882b6372bb2a84c9b7d411e98aa66ac65a3cf919d31fa779a38d90b14d5379d95efc155890991655  VoiceCall.conf
 57a03600d52d273554f5823b39b6b1c9cdb5db966ee1fa141e0a7db49ab0393416ef5a74ee55721d7a1761fccf5aacfca2daaffbb4f3f1ccb5d3fdc419e4b896  81-libssc-motorola-hawao.rules
 32aea0eaaf3a4229c677bdf901e2187f9d0f514365d1620232ff8df36449df14d01a6f3f4e21c85a2950ecc476c31d2d34d1b95efcd9a277764b22292dd3a0ef  hexagonrpcd-adsp-sensorspd.conf
