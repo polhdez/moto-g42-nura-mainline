@@ -3,7 +3,7 @@ maintainer=""
 pkgname=device-motorola-hawao
 pkgdesc="Motorola Moto G42"
 pkgver=1
-pkgrel=22
+pkgrel=23
 url="https://postmarketos.org"
 license="MIT"
 arch="aarch64"
@@ -27,6 +27,7 @@ subpackages="
 	$pkgname-nonfree-firmware:nonfree_firmware
 	$pkgname-phosh
 	$pkgname-openrc
+	$pkgname-systemd:systemd_units
 	"
 install="$pkgname-openrc.post-install $pkgname-openrc.post-upgrade"
 # dtbo.img: single overlay built from dtbo.dts with
@@ -50,6 +51,12 @@ source="
 	hawao-modem-rfs.initd
 	q6voiced.conf
 	networkmanager.confd
+	90-bootmac-bluetooth.rules
+	80-device-motorola-hawao.preset
+	hawao-modem-rfs.service
+	hexagonrpcd-hawao-sensorspd.service
+	70-hexagonrpcd-motorola-hawao.rules
+	networkmanager-after-modemmanager.conf
 "
 
 build() {
@@ -63,6 +70,9 @@ package() {
 		"$pkgdir"/usr/lib/sysctl.d/60-motorola-hawao.conf
 	install -Dm644 "$srcdir"/90-motorola-hawao-modem.rules \
 		"$pkgdir"/usr/lib/udev/rules.d/90-motorola-hawao-modem.rules
+	# Bluetooth keeps the address the kernel gives it: see the file
+	install -Dm644 "$srcdir"/90-bootmac-bluetooth.rules \
+		"$pkgdir"/etc/udev/rules.d/90-bootmac-bluetooth.rules
 
 	# ALSA UCM: the card's driver name is "sm4250", its long name the model
 	install -Dm644 "$srcdir"/hawao.conf \
@@ -121,6 +131,20 @@ openrc() {
 		"$subpkgdir"/etc/conf.d/networkmanager
 }
 
+systemd_units() {
+	pkgdesc="Enable the modem, SIM, call audio and sensor services on the Moto G42 (systemd)"
+	install_if="$pkgname=$pkgver-r$pkgrel systemd"
+	install -Dm644 "$srcdir"/80-device-motorola-hawao.preset \
+		-t "$subpkgdir"/usr/lib/systemd/system-preset/
+	install -Dm644 "$srcdir"/hawao-modem-rfs.service \
+		"$srcdir"/hexagonrpcd-hawao-sensorspd.service \
+		-t "$subpkgdir"/usr/lib/systemd/system/
+	install -Dm644 "$srcdir"/networkmanager-after-modemmanager.conf \
+		"$subpkgdir"/usr/lib/systemd/system/NetworkManager.service.d/50-motorola-hawao.conf
+	install -Dm644 "$srcdir"/70-hexagonrpcd-motorola-hawao.rules \
+		-t "$subpkgdir"/usr/lib/udev/rules.d/
+}
+
 nonfree_firmware() {
 	pkgdesc="Remoteproc, GPU, WiFi, Bluetooth and sensor firmware (from the device)"
 	# >=1-r4: the .mdt names linux-perpetua asks for
@@ -145,4 +169,10 @@ e7a6b534313460050edb13d918ad7e4f3eba69191362e13a882b6372bb2a84c9b7d411e98aa66ac6
 9cf4ad0fede69357eab1f8ac63e738e21335e31f39e129ad69ef949f0ddb6c4a0bba8b13961f31983b49cabf3012f93a0cad0f10510cc66f3b33fe774ee43af7  hawao-modem-rfs.initd
 7f599f086dba97ac39ce98798969bc8e9c26dd3b062bb8f95852182df52814b70d49b701e27b43abeb3639b16ba053e416c14cf75e0bf4a9f2fe7c01fb0ac41c  q6voiced.conf
 29ee2a8c9fa9e60d8346f8221000b65a1f04bb316331e386bb5dda18a13ba0c032a183563a674b898ad07903172f7d321bbf3891be0d8ddb8a9c6b9d87881683  networkmanager.confd
+e1a41311002acdbb6332b48ddebabcf873e6fd79e8531a242f0fecc7772caf17fce3e5b3a8ca400f9526a871c030758180548ec5399bd96b2df749a4353efd93  90-bootmac-bluetooth.rules
+6b0e87ffb77030e27296ee55372e29596ba5ad07e99381ac1af9f33e32d047b1d8402a21c82856922387acd5a39769cc9c9038a002e503ed138ccf56376c441d  80-device-motorola-hawao.preset
+9b1262d9894d1c803ae9f57e8b4166076bfdd89c518ad39911a4b46ef6c3d6af0685d9bcbe96cd768b6bc29fb5ab5af46739f42c9c05cafe1c771c17c4884dd2  hawao-modem-rfs.service
+adae6e22f0d884dc1ff1e2d54dff40d659c0fa50c297d88926a52b089bee1f5ac090ff797f064d69e188b2bf6a572efccf085481eb8d0f5e2bd7f01617e7d36a  hexagonrpcd-hawao-sensorspd.service
+dd400154b89a5e21175a3fdd2ec397bf4e93c81aca75aacb952c51da442ad594d7627917caaef1ce70bd3bbc6a845a3d56fbc4fd236558f70affe092b00d2190  70-hexagonrpcd-motorola-hawao.rules
+11fad0bdf3d27004fcf68a27ac67aea4df65552056c98c5f1e6de7ca148c7a6ba8e645b36c16702e76f7a59ec816b6e79eecff4300306ed02a65837f0e13c0ff  networkmanager-after-modemmanager.conf
 "

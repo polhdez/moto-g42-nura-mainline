@@ -1,0 +1,29 @@
+# The modem's own files (SIM-lock data) from persist, for tqftpserv: persist
+# mounted read-only and never written, the modem's writes kept in RAM. Without
+# it the SIM stays in check-personalization-state after the PIN. Same mounts
+# as hawao-modem-rfs.initd.
+[Unit]
+Description=Modem RFS from persist (read-only, writes in RAM) for tqftpserv
+Requires=dev-disk-by\x2dpartlabel-persist.device
+After=dev-disk-by\x2dpartlabel-persist.device local-fs.target
+Before=rmtfs.service tqftpserv.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=modprobe overlay
+ExecStart=install -d -m 0700 -o root -g root /run/hawao-persist /run/hawao-persist/fs /run/hawao-persist/rw
+ExecStart=mount -t ext4 -o ro,noload,nosuid,nodev,noexec /dev/disk/by-partlabel/persist /run/hawao-persist/fs
+ExecStart=mount -t tmpfs -o mode=0700,size=16m,nosuid,nodev,noexec tmpfs /run/hawao-persist/rw
+ExecStart=install -d -m 0700 /run/hawao-persist/rw/upper /run/hawao-persist/rw/work
+# tqftpserv.service creates its directory itself (StateDirectory=) when it
+# starts, which is after this
+ExecStart=install -d -m 0755 /var/lib/tqftpserv
+ExecStart=mount -t overlay -o lowerdir=/run/hawao-persist/fs/rfs/msm/mpss,upperdir=/run/hawao-persist/rw/upper,workdir=/run/hawao-persist/rw/work,nosuid,nodev,noexec overlay /var/lib/tqftpserv
+# After a stop, and after a start that failed half-way
+ExecStopPost=-umount /var/lib/tqftpserv
+ExecStopPost=-umount /run/hawao-persist/rw
+ExecStopPost=-umount /run/hawao-persist/fs
+
+[Install]
+WantedBy=multi-user.target

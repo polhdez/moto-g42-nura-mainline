@@ -1,0 +1,3 @@
+# The ADSP's fastrpc node as a systemd device, for
+# hexagonrpcd-hawao-sensorspd.service to wait for
+SUBSYSTEM=="misc", KERNEL=="fastrpc-adsp", TAG+="systemd"

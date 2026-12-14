@@ -1,0 +1,8 @@
+# Moto G42. The modem (rmtfs, tqftpserv, msm-modem-uim-selection), call audio
+# (q6voiced), qbootctl and iio-sensor-proxy come enabled from 90-base.preset.
+enable hawao-modem-rfs.service
+# This phone's sensor service in place of the stock one (see its unit)
+enable hexagonrpcd-hawao-sensorspd.service
+disable hexagonrpcd-adsp-sensorspd.service
+# Not run under OpenRC either
+disable hexagonrpcd-adsp-rootpd.service

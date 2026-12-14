@@ -1,0 +1,22 @@
+# Serves the sensor registry to the ADSP sensor core (SSC). Without it the SSC
+# never finishes starting and the ADSP never sleeps. In place of
+# hexagonrpcd-adsp-sensorspd.service, which (1) has no -R, so the SSC would not
+# find this phone's files, and (2) Conflicts=suspend.target: systemd stops it
+# at every suspend and nothing starts it again, so the sensors would die after
+# the first sleep. Under OpenRC it runs through suspend (15 of 15 sleeps).
+[Unit]
+Description=hexagonrpcd: the ADSP sensor core's files (Moto G42)
+# fastrpc creates the node once the ADSP's glink edge is up, well after boot
+# starts (70-hexagonrpcd-motorola-hawao.rules makes it a systemd device)
+Wants=dev-fastrpc\x2dadsp.device
+After=dev-fastrpc\x2dadsp.device
+
+[Service]
+ExecStart=/usr/bin/hexagonrpcd -f /dev/fastrpc-adsp -d adsp -s -R /usr/share/qcom/sm6225/Motorola/hawao
+Restart=always
+RestartSec=3
+User=fastrpc
+Group=fastrpc
+
+[Install]
+WantedBy=multi-user.target

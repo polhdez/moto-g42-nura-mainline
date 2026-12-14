@@ -1,0 +1,4 @@
+# Overrides bootmac's rule of the same name: this kernel gives the Bluetooth
+# controller its real address from the bootloader (linux-perpetua's FDT
+# handoff). bootmac's "btmgmt public-addr" with a made-up address over it left
+# hci0 in HCI_CONFIG, hidden from mgmt: BlueZ listed no controller.
