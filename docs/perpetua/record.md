@@ -255,12 +255,66 @@ this file; they stay in `../../../backup/` on the host.
 | Wi-Fi | works | | |
 | Bluetooth | works | | |
 | Audio | works (speaker, earpiece in calls, jack, 2 mics; headset mic parked) | speakers, headphones, bottom mic (boot 8, phonewave UCM, S16LE); headset mic silent (To do) | |
-| Charging | works (Motorola policy, 4.45 V) | | |
+| Charging | works (Motorola policy, 4.45 V) | works: sgm41542 driver with Motorola's policy, 1 A, 5 V (v2-5..v2-7: plug cycles, 30 min 79->93 %, sleep while charging); same decisions as stock, see "Charging review" | fast charging (To do) |
 | Battery | works | | |
 | Sensors | works (ADSP SSC via userspace) | works: steinerd + hexagonrpcd, autorotate (boot 10; phonewave 5e67a4a, 30d9927) | |
 | Suspend | works (deep sleep) | | |
 | Modem | works (calls, SMS receive) | | |
 | Camera | partly (main camera, torch) | | |
+
+## Charging review
+
+2026-12-06, on the hawao-v2 series (driver `drivers/power/supply/sgm41542_charger.c`,
+commit "power: supply: sgm41542: charge by Motorola's policy"), against
+los-kernel: `drivers/power/mmi_charger/mmi_charger.c` (policy),
+`drivers/power/mmi_discrete_charger/mmi_discrete_charger_core.c` (taper,
+halt toggle, applying the result) and `drivers/power/sgm4154x_chg_mmi`
+(the chip).
+
+Same as stock:
+
+- The policy functions (temperature zones with their hysteresis, the MAX,
+  NORMAL, FULL, FLOAT and STOP steps, the taper test, the halt toggle) are
+  Motorola's, line by line. A randomized comparison of both, compiled side
+  by side (`.cache/charging-tests/cmp2`, git-ignored, with a README): 120 M
+  decisions, 0 differ, every zone and step reached; three one-character
+  mutations of ours gave 0.28 M to 4.3 M differences.
+- Recharge: at 98 % or below 4.25 V, stock's hawao variant
+  (`CONFIG_MMI_RECHARGER_HAWAO_MODE=y` in hawao-default.config).
+- Profile: 4450 mV, 4000 mA, full at 243 mA, the five zones (stock DT).
+  No `mmi,vfloat-comp-uv` on hawao (0); `max_chrg_temp` is set only by a
+  thermal daemon through sysfs, so the table's 60 °C applies.
+- Charge voltage registers: 4.45 V and 4.2 V as stock (next step, fine
+  tuning -16 or -8 mV).
+- Timing: every 5 s while charging (`mmi,heartbeat-interval` 5000),
+  100 s otherwise, an alarm every 70 s with a charger.
+- Input current: SDP and unknown 500 mA, CDP 1.5 A, DCP 2 A, Type-C 1.5 or
+  3 A first.
+- Not on hawao or not needed: demo mode, the factory charging limit, the
+  empty-battery shutdown, AICL rerun (the SGM driver has none).
+
+Different, on purpose and on the safe side:
+
+- At most 1 A into the battery (`constant-charge-current-max-microamp`,
+  960 mA in register steps) instead of 4 A, which stock pairs with its
+  thermal daemon. The taper test goes by the current programmed, so below
+  10 °C the MAX to NORMAL step comes later (860 instead of 1000 mA); the
+  current is the same either way.
+- Charging stops below -20 °C and from 60 °C on even while the zone, which
+  moves one zone per round, has not caught up (stock: one more round, seen
+  in the comparison). An open sensor (-20 °C) counts as too cold.
+- A gauge failing three times in a row, or a charger chip that cannot be
+  read, stops charging; so does the charge enable pin, also when the bus
+  is gone. Off is verified.
+- A port found to be a USB host stays at 500 mA until unplugged.
+- The phone may sleep with a charger (stock never does): charging goes on
+  as set, the 70 s alarm wakes it for the next round, the chip's safety
+  timer and termination stay on.
+- Changing the charge voltage goes through the lowest fine tuning, so no
+  step overshoots (stock's order can give 4.456 V for a moment going from
+  4.45 to 4.2 V).
+
+No bugs found.
 
 ## Fixes
 
@@ -316,6 +370,45 @@ this file; they stay in `../../../backup/` on the host.
   Stock's other rule, the jump to the top clock after 50 ms of busy time
   in one window (governor_msm_adreno_tz.c, CEILING), is the kernel-side
   alternative. pmOS-only; Denial would need its own (phonewave tail).
+
+- Charging: fast charging. Until then it stays at most 1 A into the
+  battery, 5 V only (see "Charging review"). In this order, as in
+  docs/PORTING.md §7:
+  1. Thermal limiting as stock: the charger's cooling levels
+     (`mmi,thermal-mitigation`: 3.5, 3.0, 2.8, 2.5, 2.0, 1.5, 1.2, 0.9,
+     0.6 and 0.3 A) and the rules that pick one from the phone's
+     temperatures, probably in Android's thermal configuration on the
+     vendor partition (read the vendor backup first). Not before this:
+  2. Stock's battery current, up to 4 A (`mmi,max-fcc-ma`; in the DT,
+     `constant-charge-current-max-microamp`). On a 5 V 2 A charger about
+     2 A (10 W input, `mmi,dcp-power-max`), about twice as fast below 85 %.
+  3. 9 V: QC 2.0/3.0 through the SGM41542's D+/D- drivers, as stock's
+     sgm4154x_charger.c (`mmi,qc3-support` on its node;
+     sgm4154x_detected_qc20_hvdcp(), sgm4154x_enable_qc30_hvdcp(), the
+     200 mV steps), up to 18 W (`mmi,hvdcp-power-max`), with the input
+     voltage limit raised to match. The user's charger is 5 V 3 A / 9 V
+     2 A, so it can test this.
+  Each step: compare with stock as in "Charging review" and test on the
+  phone (temperatures, plug cycles, sleep) before the next.
+
+- USB host (OTG), e.g. a USB stick: dwc3 is fixed to `dr_mode =
+  "peripheral"` and takes its extcon from the charger only; the DT comment
+  that says the SGM7220 has no mainline driver is out of date (it binds
+  extcon-tusb320 and reports USB-HOST). The kernel has USB_STORAGE,
+  TYPEC and USB_ROLE_SWITCH. Needed: a `connector` (usb-c-connector)
+  under the TUSB320 linked to dwc3 (`usb-role-switch`, `dr_mode =
+  "otg"`), and 5 V on VBUS from the SGM41542's boost (its driver
+  registers an `otg-vbus` regulator, but nothing enables it; the TUSB320
+  driver handles no VBUS). Check how stock does it first
+  (los-kernel drivers/usb/typec/mmi_tcpc/tcpc_sgm7220.c and the
+  charger's OTG path), and that the dwc3-qcom glue still learns when USB
+  may start (the charger's extcon) with a role switch.
+
+- USB gadget mass storage (the phone as a drive on a PC): the kernel has
+  it (USB_CONFIGFS_MASS_STORAGE=y); the "phone" gadget has only acm and
+  ecm. A userspace change: add a mass_storage function to the gadget
+  (Phonewave), with care, since rebinding the UDC drops the USB network
+  that SSH uses.
 
 ## Debug access
 
