@@ -1,0 +1,40 @@
+maintainer=""
+pkgname=input-boost
+pkgver=1
+pkgrel=0
+pkgdesc="Faster CPU and GPU clocks while the phone is touched, as Android's PowerHAL does"
+url="https://github.com/polhdez/moto-g42-nura-mainline"
+arch="all"
+license="MIT"
+makedepends="linux-headers" # <linux/input.h>
+options="!check" # no tests: the device package's settings are tried on the phone
+subpackages="$pkgname-openrc $pkgname-systemd:systemd_units"
+# The settings (/etc/input-boost.conf) come with the device package
+source="
+	input-boost.c
+	input-boost.initd
+	input-boost.service
+"
+builddir="$srcdir"
+
+build() {
+	${CC:-gcc} $CPPFLAGS $CFLAGS -Wall -Wextra -o input-boost input-boost.c $LDFLAGS
+}
+
+package() {
+	install -Dm755 input-boost -t "$pkgdir"/usr/bin/
+	install -Dm755 input-boost.initd "$pkgdir"/etc/init.d/input-boost
+	install -Dm644 input-boost.service -t "$pkgdir"/usr/lib/systemd/system/
+}
+
+systemd_units() {
+	pkgdesc="$pkgdesc (systemd unit)"
+	install_if="$pkgname=$pkgver-r$pkgrel systemd"
+	amove usr/lib/systemd/system
+}
+
+sha512sums="
+d108e35b0935376aced851fbbbccb440ef112a2bc6622d5bf97524e5b4ea5c551cd71678093c31083b94fd421623ab43817f1e902c532139ffbbd69f7544a754  input-boost.c
+891150c2b0f87e497f5da853ae8975b975f4c975a398dcdc4b08043782042478c8a8ad8228b5552069e7d87dfcaab62cea4ec95901ae0883a08f5446f494d6d4  input-boost.initd
+cec06502fa7e3f6ebc53817c2fdee6aab304c8f0ba7127c1f4a85eda1fe62de54d68c80b2ec188465d24697f7f0073edb3b7b4318b0e20e54b0185218642663b  input-boost.service
+"

@@ -8,6 +8,7 @@ set -e
 pmbootstrap build linux-motorola-hawao
 pmbootstrap build device-motorola-hawao
 pmbootstrap build --arch aarch64 callaudiod
+pmbootstrap build --arch aarch64 input-boost
 pmbootstrap install --zap	# a reused chroot can carry a stale crypttab
 pmbootstrap export
 

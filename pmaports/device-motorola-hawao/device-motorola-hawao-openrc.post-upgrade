@@ -14,4 +14,6 @@ rc-update add q6voiced default
 # Serves the sensor registry to the ADSP sensor core. Without it the SSC
 # never finishes starting and the ADSP never sleeps.
 rc-update add hexagonrpcd-adsp-sensorspd default
+# Faster clocks while the phone is touched (/etc/input-boost.conf)
+rc-update add input-boost default
 exit 0

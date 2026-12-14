@@ -13,7 +13,7 @@ if [ -z "$aports" ] || [ ! -d "$aports/device" ]; then
 	exit 1
 fi
 
-for pkg in device-motorola-hawao linux-motorola-hawao; do
+for pkg in device-motorola-hawao linux-motorola-hawao input-boost; do
 	dst="$aports/device/testing/$pkg"
 	# Start clean: files dropped here (the old kernel patches) must go there too
 	rm -rf "$dst"

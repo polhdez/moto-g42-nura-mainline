@@ -4,5 +4,7 @@ enable hawao-modem-rfs.service
 # This phone's sensor service in place of the stock one (see its unit)
 enable hexagonrpcd-hawao-sensorspd.service
 disable hexagonrpcd-adsp-sensorspd.service
+# Faster clocks while the phone is touched (/etc/input-boost.conf)
+enable input-boost.service
 # Not run under OpenRC either
 disable hexagonrpcd-adsp-rootpd.service

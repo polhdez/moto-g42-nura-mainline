@@ -3,7 +3,7 @@ maintainer=""
 pkgname=device-motorola-hawao
 pkgdesc="Motorola Moto G42"
 pkgver=1
-pkgrel=23
+pkgrel=25
 url="https://postmarketos.org"
 license="MIT"
 arch="aarch64"
@@ -15,6 +15,7 @@ depends="
 	hexagonrpcd
 	hexagonrpcd-udev
 	iio-sensor-proxy
+	input-boost
 	msm-modem-uim-selection
 	postmarketos-base
 	q6voiced
@@ -57,6 +58,9 @@ source="
 	hexagonrpcd-hawao-sensorspd.service
 	70-hexagonrpcd-motorola-hawao.rules
 	networkmanager-after-modemmanager.conf
+	input-boost.conf
+	tuned-balanced.conf
+	tuned-powersave.conf
 "
 
 build() {
@@ -106,6 +110,16 @@ package() {
 	echo 65536 > "$_soc"/platform_version
 	echo 518 > "$_soc"/soc_id
 	echo 1.0 > "$_soc"/revision
+
+	# Performance, after Android on this SoC (docs/perpetua/stock-perf.md):
+	# the touch boost's settings, and tuned profiles under tuned's own names
+	# so that tuned-ppd's modes pick them: the CPU minimums in balanced (and
+	# balanced-battery, which includes it), no touch boost in power-saver.
+	install -Dm644 "$srcdir"/input-boost.conf "$pkgdir"/etc/input-boost.conf
+	install -Dm644 "$srcdir"/tuned-balanced.conf \
+		"$pkgdir"/etc/tuned/profiles/balanced/tuned.conf
+	install -Dm644 "$srcdir"/tuned-powersave.conf \
+		"$pkgdir"/etc/tuned/profiles/powersave/tuned.conf
 }
 
 phosh() {
@@ -124,7 +138,7 @@ openrc() {
 	pkgdesc="Enable the modem, SIM, call audio and sensor services on the Moto G42"
 	install_if="$pkgname=$pkgver-r$pkgrel openrc"
 	# tqftpserv comes from soc-qcom-openrc
-	depends="rmtfs-openrc hexagonrpcd-openrc msm-modem-uim-selection-openrc q6voiced-openrc"
+	depends="rmtfs-openrc hexagonrpcd-openrc msm-modem-uim-selection-openrc q6voiced-openrc input-boost-openrc"
 	install -Dm755 "$srcdir"/hawao-modem-rfs.initd \
 		"$subpkgdir"/etc/init.d/hawao-modem-rfs
 	install -Dm644 "$srcdir"/networkmanager.confd \
@@ -170,9 +184,12 @@ e7a6b534313460050edb13d918ad7e4f3eba69191362e13a882b6372bb2a84c9b7d411e98aa66ac6
 7f599f086dba97ac39ce98798969bc8e9c26dd3b062bb8f95852182df52814b70d49b701e27b43abeb3639b16ba053e416c14cf75e0bf4a9f2fe7c01fb0ac41c  q6voiced.conf
 29ee2a8c9fa9e60d8346f8221000b65a1f04bb316331e386bb5dda18a13ba0c032a183563a674b898ad07903172f7d321bbf3891be0d8ddb8a9c6b9d87881683  networkmanager.confd
 e1a41311002acdbb6332b48ddebabcf873e6fd79e8531a242f0fecc7772caf17fce3e5b3a8ca400f9526a871c030758180548ec5399bd96b2df749a4353efd93  90-bootmac-bluetooth.rules
-6b0e87ffb77030e27296ee55372e29596ba5ad07e99381ac1af9f33e32d047b1d8402a21c82856922387acd5a39769cc9c9038a002e503ed138ccf56376c441d  80-device-motorola-hawao.preset
+02341c7ade82ce5d20c830f4ab46af3f4370845bf51bc5067866197a1e92df171dcc6ad4a2f21b436129e848ad06484599515cda4fd47247151b36a8a36414fc  80-device-motorola-hawao.preset
 9b1262d9894d1c803ae9f57e8b4166076bfdd89c518ad39911a4b46ef6c3d6af0685d9bcbe96cd768b6bc29fb5ab5af46739f42c9c05cafe1c771c17c4884dd2  hawao-modem-rfs.service
 adae6e22f0d884dc1ff1e2d54dff40d659c0fa50c297d88926a52b089bee1f5ac090ff797f064d69e188b2bf6a572efccf085481eb8d0f5e2bd7f01617e7d36a  hexagonrpcd-hawao-sensorspd.service
 dd400154b89a5e21175a3fdd2ec397bf4e93c81aca75aacb952c51da442ad594d7627917caaef1ce70bd3bbc6a845a3d56fbc4fd236558f70affe092b00d2190  70-hexagonrpcd-motorola-hawao.rules
 11fad0bdf3d27004fcf68a27ac67aea4df65552056c98c5f1e6de7ca148c7a6ba8e645b36c16702e76f7a59ec816b6e79eecff4300306ed02a65837f0e13c0ff  networkmanager-after-modemmanager.conf
+852559060ed8edb9e4a76e18da0789d716147d56f51d88cbe9a3ac299f915dfd99ad91df500e489e6bcc8001d3e56c9357456d74c5f5b0e86222896be200ca00  input-boost.conf
+6154176e6e7b0acfbc9ff74732ad6856f9984a9e45450474cb03f1d679e67e418edf0f5281b423d8cc0f90834fc17c7f51481fc577dbfcddf1c750a681e6dd6b  tuned-balanced.conf
+db87708eb126c1d398f749aa04329f4d4af9caa93015ad3c0c8a9cf8e76607cb611dce8e608134d0ad432548d3b357f00cb7e448d9e1a0e50e1bd37abc8922fd  tuned-powersave.conf
 "

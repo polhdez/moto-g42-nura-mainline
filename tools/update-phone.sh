@@ -15,11 +15,14 @@
 #
 # Only packages that are installed on the phone and whose version differs
 # are sent, together with their installed subpackages (-openrc, -phosh, ...),
-# and only after you confirm the list. A new kernel package writes itself to
-# the phone's running slot (deviceinfo_flash_kernel_on_update): that slot's
-# boot partitions are saved to .cache/boot-backups/ first, and the flash is
-# read back afterwards. firmware-motorola-hawao is not touched (it is built
-# from your own dump, see tools/fw/make-firmware-pkg.sh).
+# and only after you confirm the list. A package of this repo that the phone
+# doesn't have yet goes too when a package being sent depends on it, with
+# its subpackage for the phone's init system (-systemd or -openrc). A new
+# kernel package writes itself to the phone's running slot
+# (deviceinfo_flash_kernel_on_update): that slot's boot partitions are saved
+# to .cache/boot-backups/ first, and the flash is read back afterwards.
+# firmware-motorola-hawao is not touched (it is built from your own dump, see
+# tools/fw/make-firmware-pkg.sh).
 set -e
 here=$(cd "$(dirname "$0")/.." && pwd)
 
@@ -33,7 +36,7 @@ while [ $# -gt 0 ]; do
 	--user) user=$2; shift 2 ;;
 	--install-key) install_key=--install-key; shift ;;
 	--dry-run) dry_run=1; shift ;;
-	-h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h|--help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) echo "unknown argument: $1 (see --help)" >&2; exit 1 ;;
 	esac
 done
@@ -43,7 +46,7 @@ aports=$(pmbootstrap config aports 2>/dev/null </dev/null || true)
 [ -d "$aports/device" ] || { echo "no pmaports checkout (pmbootstrap config aports)" >&2; exit 1; }
 
 # The packages of this repo; their subpackages are found by pmbootstrap
-packages="linux-motorola-hawao device-motorola-hawao logbookd gmobile callaudiod"
+packages="linux-motorola-hawao input-boost device-motorola-hawao logbookd gmobile callaudiod"
 phone="$user@$host"
 
 # "name version" for a package and each of its subpackages
@@ -55,6 +58,16 @@ d = json.loads(t[t.index("{"):])
 v = "%s-r%s" % (d["pkgver"], d["pkgrel"])
 for n in [d["pkgname"], *d["subpackages"]]:
     print(n, v)
+'
+}
+
+# The names a package depends on, without versions
+depends() {
+	pmbootstrap apkbuild_parse "$1" 2>/dev/null </dev/null | python3 -I -c '
+import json, re, sys
+t = sys.stdin.read()
+d = json.loads(t[t.index("{"):])
+print(" ".join(re.split("[<>=~]", x)[0] for x in d["depends"]))
 '
 }
 
@@ -103,6 +116,26 @@ for p in $packages; do
 		if [ "$name" = linux-motorola-hawao ]; then
 			kernel=1
 		fi
+	done < "$tmp"
+done
+
+# Packages of this repo that the phone lacks and a package being sent needs
+# (input-boost, from device-motorola-hawao r25). Sideloading installs files,
+# so apk can't fetch them or pick their install_if subpackages itself.
+if printf '%s\n' "$installed" | grep -q '^systemd-[0-9]'; then init=systemd; else init=openrc; fi
+for p in $packages; do
+	printf '%s\n' "$installed" | grep -q "^$p-[0-9]" && continue
+	needed=
+	for s in $packages; do
+		case " $send " in *" $s "*) ;; *) continue ;; esac
+		case " $(depends "$s") " in *" $p "*) needed=1 ;; esac
+	done
+	[ -n "$needed" ] || continue
+	pkginfo "$p" > "$tmp" || { rm -f "$tmp"; echo "can't parse $p" >&2; exit 1; }
+	while read -r name version; do
+		case "$name" in "$p"|"$p-$init") ;; *) continue ;; esac
+		printf '  %-42s new: %s\n' "$name" "$version"
+		send="$send $name"
 	done < "$tmp"
 done
 rm -f "$tmp"

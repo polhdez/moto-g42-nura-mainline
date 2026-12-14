@@ -1,0 +1,36 @@
+[Unit]
+Description=Faster CPU and GPU clocks while the phone is touched
+# The device's settings: without them there is nothing to boost
+ConditionPathExists=/etc/input-boost.conf
+
+[Service]
+ExecStart=/usr/bin/input-boost
+Restart=on-failure
+RestartSec=5
+# It reads /dev/input and writes cgroup and sysfs files. The cgroups below
+# user@.service belong to the session's user, hence CAP_DAC_OVERRIDE.
+CapabilityBoundingSet=CAP_DAC_OVERRIDE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+# Of the devices, only the input ones, and only for reading
+DevicePolicy=closed
+DeviceAllow=char-input r
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+RestrictAddressFamilies=none
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+MemoryDenyWriteExecute=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

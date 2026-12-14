@@ -58,7 +58,8 @@ See the table in [docs/PORTING.md](docs/PORTING.md#7-hardware-status).
 
 ## Contents
 
-- `pmaports/`: the `linux-motorola-hawao` and `device-motorola-hawao` packages
+- `pmaports/`: the `linux-motorola-hawao` and `device-motorola-hawao` packages, and
+  `input-boost` (faster clocks while the phone is touched)
 - `kernel/`: the DTS and the patches against the fork
 - `tools/`: build and flash scripts, the debug initramfs, small helpers
 - `docs/INSTALL.md`: building everything and installing on a fresh phone, step by step

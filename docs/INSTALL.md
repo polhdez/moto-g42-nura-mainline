@@ -59,8 +59,9 @@ tools/fw/make-firmware-pkg.sh <dump-dir> $P   # firmware-motorola-hawao from YOU
 tools/setup-pmaports.sh $P                    # device + kernel packages, temp fixes
 ```
 
-`setup-pmaports.sh` copies `device-motorola-hawao` and `linux-motorola-hawao`
-into `$P/device/testing/`. It also copies three patched upstream packages into
+`setup-pmaports.sh` copies `device-motorola-hawao`, `linux-motorola-hawao` and
+`input-boost` (the touch boost the device package depends on) into
+`$P/device/testing/`. It also copies three patched upstream packages into
 `$P/temp/`: `logbookd` and `gmobile`, until their fixes land upstream, and
 `callaudiod`, without which the loudspeaker and mute buttons don't work in
 calls.
@@ -96,6 +97,7 @@ pmbootstrap build linux-motorola-hawao
 pmbootstrap build firmware-motorola-hawao
 pmbootstrap build device-motorola-hawao
 pmbootstrap build --arch aarch64 callaudiod
+pmbootstrap build --arch aarch64 input-boost
 ```
 
 `--arch aarch64` is needed for `callaudiod`: pmbootstrap would build it for the
