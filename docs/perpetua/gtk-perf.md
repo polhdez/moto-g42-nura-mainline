@@ -167,13 +167,69 @@ is the difference between stock's computemon floor (ported) and its memlat
 levels (big 1766.4 MHz → 1555 MHz DDR, 2208 → 1804; used when the cores
 stall on memory, which a GTK launch does).
 
+## Every kernel entry called the firmware twice (Spectre-v4)
+
+GTK 4 and libadwaita themselves are fine on ARM: the calculator's user CPU
+to its first frame is 0.74 s on a big core at 2.4 GHz against 0.29 s on a
+Ryzen 5 3600 (2.5x), the same ratio as parsing GTK's theme (12.5 vs 27 ms)
+or libadwaita's 436 KB `gtk.css` (29 vs 68 ms) alone. (Both machines waste
+one parse: GTK loads its `Default` theme in `gtk_init`, then `adw_init`
+switches to `Adwaita-empty` and parses `gtk.css`.)
+
+The cost was in the kernel. `gnome-calculator --version` (link and exit,
+41000 symbol lookups over 128 libraries) took 152 ms at 2.4 GHz, and a
+third of its cycles were at EL2. One `getppid` cost 1936 user + 11820
+kernel + 28771 EL2 cycles. With the task's Store Bypass mitigation kept on
+(`prctl(PR_SET_SPECULATION_CTRL, PR_SPEC_STORE_BYPASS, PR_SPEC_DISABLE)`):
+619 + 312 + 0.
+
+These cores have no SSBS, so the kernel's default (dynamic) Spectre-v4
+mitigation calls `SMCCC_ARCH_WORKAROUND_2` on every entry from EL0 and again
+on the way back, and that firmware call costs ~29000 cycles here: every
+syscall, page fault and interrupt was ~45x dearer. Stock 4.19 has the same
+default and firmware, but Android's apps run under seccomp, which keeps the
+mitigation on for the task, so they never toggle it.
+
+Fix (linux-perpetua, `sm6225-motorola-hawao.dts` `chosen/bootargs`):
+`ssbd=force-on`, the mitigation always on. Not a weaker setting; user code
+only loses store bypass speculation, which is already priced in below
+(a JSON parse, page-fault heavy, got 42 % faster). `/sys/.../spec_store_bypass`
+still reads "disabled via prctl": arm64 prints that for any mitigated state.
+
+KPTI stays on. Stock turns it off (`# CONFIG_UNMAP_KERNEL_AT_EL0 is not set`
+in `bengal-perf_defconfig`): neither core is affected by Meltdown, and here
+KASLR alone turns it on (no E0PD), so all it buys is KASLR's protection
+from timing attacks by local programs. Measured on a big core at 2.4 GHz
+with `ssbd=force-on`, KPTI on against off: `getppid` 1150 against 935
+cycles, `gnome-calculator --version` 91.1 against 80.7 ms, a pipe round
+trip within the noise; the app launches below are the same within their
+±100 ms spread (calculator 793 on, 845 off). Not worth giving up the
+protection for. (KPTI off alone, with the dynamic Spectre-v4 mitigation
+still on, left the syscall cost at ~42500 cycles: it was never the cause.)
+
+Flashed 2026-12-15 as `boot-perpetua-upstream-fixes-5-kpti-ssbd.img` (sha256
+255b88bf5460ec30…, KPTI on). `getppid` ~1150 cycles, 0 at EL2;
+`--version` 152 → 91 ms; two suspends OK. Launches, the last column with
+KPTI off (`fixes-4-ssbd`), the KPTI-on run was within its noise:
+
+| App | Original | Tail + DDR votes | + `ssbd=force-on` | Total |
+|---|---|---|---|---|
+| gnome-calculator | 1440 | 1070 | 845 | -41 % |
+| gnome-text-editor | 1504 | 1056 | 802 | -47 % |
+| pavucontrol | 1083 | 758 | 492 | -55 % |
+| zenity --info | 1186 | 782 | 540 | -54 % |
+
+Not pursued, still open: a new app starts on a little core (A53) for its
+first ~190 ms; libraries resolving their own symbols deep in a 128-library
+scope (70 % of the loader's search work; reordering with `LD_PRELOAD` did not help).
+
 ## Checked and not a cause
 
 - pixman has its A64 NEON fast paths (`a64-neon`; ld4/st4 present).
 - Transparent huge pages: always / madvise / never give the same exec and
   launch times.
-- No KPTI (meltdown: not affected), so there's no per-syscall page-table
-  switch.
+- KPTI (on through KASLR; Meltdown doesn't affect these cores): ~215
+  cycles per syscall, no measurable launch difference (see above).
 - Font cache (`fc-list` 64 ms) and icon theme caches are present and current.
 - Accessibility bridge (`NO_AT_BRIDGE=1`, `GTK_A11Y=none`): no change.
 - Library hashing: all libraries carry `.gnu.hash`.
