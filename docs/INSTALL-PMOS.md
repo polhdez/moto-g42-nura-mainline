@@ -1,9 +1,32 @@
-# Building and installing on a fresh Moto G42
+# Installing postmarketOS on a Moto G42
 
-This builds everything from this repository with pmbootstrap and installs it on
-a Moto G42 (hawao). It uses only the packages in `pmaports/`. None of the
-development setup is involved: no `tools/dev/kdev.sh`, no debug kernel options,
-no DIAG capture, no extra logging.
+From a phone with Android and a PC with nothing on it, to postmarketOS
+(Phosh) on the Moto G42 (hawao). Everything is built from this repository
+with pmbootstrap, from the packages in `pmaports/`. None of the development
+setup is involved: no `tools/dev/kdev.sh`, no debug kernel options, no DIAG
+capture, no extra logging. For Denial OS, see
+[INSTALL-DENIAL.md](INSTALL-DENIAL.md).
+
+## How it fits together
+
+| Package | What |
+|---|---|
+| `linux-motorola-hawao` | the kernel: [linux-perpetua](https://github.com/polhdez/linux-perpetua)'s hawao branch, downloaded as the tag in `_tag` (now `hawao/v7.3-r2`), with the config that tag's `devices/config hawao` writes. Kernel changes go to linux-perpetua; a new tag and a `_tag` bump bring them here. |
+| `device-motorola-hawao` | deviceinfo, the `dtbo` overlay, the vendor command line, UCM, udev rules, the modem/sensor/call services (`-openrc` and `-systemd` subpackages), tuned profiles |
+| `firmware-motorola-hawao` | the firmware, generated from **your** phone's dump (§2) |
+| `input-boost` | the touch boost (stock's input boost) |
+| `temp/logbookd`, `temp/gmobile`, `temp/callaudiod` | patched upstream packages, until their fixes land |
+
+The boot chain is the one Motorola's bootloader (ABL) accepts. `boot_a`
+holds only the flat kernel. `vendor_boot_a` holds the initramfs, the
+command line and a loader device tree with the `qcom,khaje` root that ABL
+looks for. `dtbo_a` holds an overlay that has to apply to that tree
+([PORTING.md §2](PORTING.md)). The kernel then boots its own built-in tree
+(FDT handoff).
+
+The packaged kernel (`hawao/v7.3-r2`) doesn't yet have the two kernel
+performance fixes found on Denial ([perpetua/gtk-perf.md](perpetua/gtk-perf.md)):
+`ssbd=force-on` and the CPU→DDR votes. They arrive with the next tag.
 
 > ⚠️ Installing **wipes Android's userdata** (everything stored on the phone).
 > postmarketOS goes on slot A. Slot B keeps LineageOS's boot partitions, because
@@ -14,9 +37,11 @@ no DIAG capture, no extra logging.
 ## 1. What you need
 
 **On the PC**
-- `pmbootstrap` 3.11 or newer, `fastboot`, `avbtool`, `git`, `python3`
-- a [pmaports](https://gitlab.postmarketos.org/postmarketOS/pmaports) checkout
-- this repository
+- `pmbootstrap` 3.11 or newer, `fastboot` and `avbtool` (Fedora:
+  `android-tools`), `git`, `python3`
+- a [pmaports](https://gitlab.postmarketos.org/postmarketOS/pmaports) checkout:
+  `git clone https://gitlab.postmarketos.org/postmarketOS/pmaports.git`
+- this repository: `git clone https://github.com/polhdez/moto-g42-nura-mainline hawao-mainline`
 
 **On the phone**
 - an **unlocked bootloader**
@@ -59,6 +84,8 @@ tools/fw/make-firmware-pkg.sh <dump-dir> $P   # firmware-motorola-hawao from YOU
 tools/setup-pmaports.sh $P                    # device + kernel packages, temp fixes
 ```
 
+`make-firmware-pkg.sh` writes `firmware-motorola-hawao` into
+`$P/device/testing/` and stops if a file it needs is missing from the dump.
 `setup-pmaports.sh` copies `device-motorola-hawao`, `linux-motorola-hawao` and
 `input-boost` (the touch boost the device package depends on) into
 `$P/device/testing/`. It also copies three patched upstream packages into
@@ -86,9 +113,16 @@ pmbootstrap init
 Then set the two values this phone needs:
 
 ```sh
-pmbootstrap config service_manager openrc   # systemd installs currently abort (docs/PORTING.md §5)
+pmbootstrap config service_manager openrc
 pmbootstrap config boot_size 512
 ```
+
+**OpenRC** is the tested choice. The device package also has a `-systemd`
+subpackage, with the same services as systemd units, a preset and
+NetworkManager ordered after ModemManager. As of 2026-11 a systemd install
+aborted, because the systemd extra repository's 262.2-r0 shipped `/bin` and
+`/sbin` from before the bin merge ([PORTING.md §5](PORTING.md#5-building-and-flashing)).
+A systemd install has not been tested since.
 
 ## 4. Build
 
@@ -101,7 +135,8 @@ pmbootstrap build --arch aarch64 input-boost
 ```
 
 `--arch aarch64` is needed for `callaudiod`: pmbootstrap would build it for the
-PC otherwise. The kernel takes a while. pmbootstrap asks for your sudo password
+PC otherwise. The kernel downloads the linux-perpetua tag and builds with
+clang (`pmb:cross-native`). It takes a while. pmbootstrap asks for your sudo password
 for its chroots. `pmbootstrap kconfig check linux-motorola-hawao` should report
 no problems: the default options (including `DM_CRYPT` for encryption) and the
 Waydroid options.
@@ -174,9 +209,12 @@ there.
   from `persist`, which is mounted read-only and never written
   ([PORTING.md §3](PORTING.md#3-mainline-dts-fixes-needed-for-this-phone)).
 - **Calls** work on 3G and 2G: earpiece, the loudspeaker button and the mute
-  button. Headphones aren't used for calls yet, and the volume keys don't
-  change the call volume.
+  button, and the headphone jack. The volume keys don't change the call
+  volume.
 - **USB networking:** `ssh <user>@172.16.42.1` over the USB cable.
+- **Bluetooth** gets the phone's real address from the bootloader through the
+  kernel. The package's `90-bootmac-bluetooth.rules` keeps bootmac from
+  setting a made-up one over it, which left BlueZ without a controller.
 - If slot A fails to boot several times, the phone can fall back to EDL or
   LineageOS recovery. Hold **Vol-Down + Power** to get back to fastboot.
 
@@ -217,7 +255,13 @@ Then open Waydroid from the Phosh app grid.
 See the status table in [PORTING.md §7](PORTING.md#7-hardware-status).
 Call audio is work in progress (PORTING.md §8).
 
-## 9. Back to Android
+## 9. Moving to Denial OS later
+
+The slot A this guide writes (`dtbo_a`, `vbmeta_a`, `vendor_boot_a`) is
+what [INSTALL-DENIAL.md](INSTALL-DENIAL.md) builds on. Before you leave
+pmOS, read `boot_a` and `vendor_boot_a` back for its vault (§5 there).
+
+## 10. Back to Android
 
 ```sh
 fastboot --set-active=b && fastboot reboot

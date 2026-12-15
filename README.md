@@ -1,36 +1,48 @@
-# Mainline Linux / postmarketOS (Nura) for the Motorola Moto G42 (hawao)
+# Mainline Linux for the Motorola Moto G42 (hawao)
 
-Port of postmarketOS (Nura) with a **mainline** kernel to the Moto G42
-(XT2233-x, Qualcomm SM6225 "khaje"), based on the
-[sm6225-mainline](https://gitlab.nura.eco/sm6225-mainline) kernel fork (Linux 7.2.1).
+Mainline Linux on the Moto G42 (XT2233-x, Qualcomm SM6225 "khaje"), running
+**postmarketOS** (Phosh) or **Denial OS** (Arch Linux ARM with the Denial
+compositor). The kernel is [linux-perpetua](https://github.com/polhdez/linux-perpetua)'s
+hawao branch, Linux 7.3. The port began on the
+[sm6225-mainline](https://gitlab.nura.eco/sm6225-mainline) fork (7.2.1), and
+`kernel/` keeps those patches for reference.
 
-It installs the standard pmbootstrap way and runs Phosh. The display runs
-on the mainline MSM display driver with a panel driver for its Visionox AMOLED,
-and USB networking is up. postmarketOS lives on slot A; slot B
-keeps LineageOS's boot partitions, because its recovery's fastbootd is the only
-way to write userdata on this phone.
+> ⚠️ Experimental. Installing wipes Android's userdata, and you need an
+> unlocked bootloader. Both systems boot from slot A. **Never boot Android
+> or LineageOS afterwards**: it formats userdata. Hold **Vol-Down + Power**
+> from power-off to reach fastboot.
 
-> ⚠️ Experimental. Flashing the rootfs wipes Android's userdata. You need an
-> unlocked bootloader. If slot A keeps failing, the phone drops to Qualcomm
-> EDL; hold **Vol-Down + Power** to get back to fastboot.
+## Install
 
-## Quick start
+- **postmarketOS:** [docs/INSTALL-PMOS.md](docs/INSTALL-PMOS.md). pmbootstrap
+  with this repository's packages. It needs LineageOS recovery on slot B to
+  write userdata.
+- **Denial OS:** [docs/INSTALL-DENIAL.md](docs/INSTALL-DENIAL.md). You build
+  the kernel and boot images with phonewave, then install a Denial release
+  through its own installer. The first install goes over the pmOS one.
 
-Requirements: `pmbootstrap` ≥ 3.11, `fastboot`, `avbtool`, a pmaports checkout, and a
-dump of the phone's firmware partitions and sensor files (see
-`tools/fw/make-firmware-pkg.sh` and `tools/fw/extract-sensors.sh`).
+Quick start (postmarketOS):
 
 ```sh
-git clone <this repo> hawao-mainline && cd hawao-mainline
+git clone https://github.com/polhdez/moto-g42-nura-mainline hawao-mainline && cd hawao-mainline
 tools/fw/make-firmware-pkg.sh <fw-dump> /path/to/pmaports  # firmware from YOUR phone
 tools/setup-pmaports.sh /path/to/pmaports   # copy the packages in
-pmbootstrap init                           # device: motorola-hawao, pick a UI
-pmbootstrap config service_manager openrc  # see docs/PORTING.md §5
+pmbootstrap init                           # device: motorola-hawao, UI: phosh
+pmbootstrap config service_manager openrc
 pmbootstrap config boot_size 512
 tools/nura-install.sh                      # build, install, flash (wipes userdata)
 ```
 
-Back to Android: `fastboot --set-active=b && fastboot reboot`.
+## What we found
+
+| Document | About |
+|---|---|
+| [docs/PORTING.md](docs/PORTING.md) | the bootloader's requirements, every DTS and driver fix, the debugging toolbox, hardware status |
+| [docs/perpetua/record.md](docs/perpetua/record.md) | the move to linux-perpetua: partition hashes, boot chain, FDT handoff, each bring-up step |
+| [docs/perpetua/gtk-perf.md](docs/perpetua/gtk-perf.md) | why apps started slowly and what fixed it: the Spectre-v4 firmware call on every kernel entry (`ssbd=force-on`), CPU→DDR votes, launch boosts. GTK/libadwaita compared with x86 |
+| [docs/perpetua/stock-perf.md](docs/perpetua/stock-perf.md) | stock Android's CPU, GPU and boost tuning, and what was ported |
+| [docs/perpetua/record.md, charging](docs/perpetua/record.md#charging-review) | the charging policy compared with Motorola's code |
+| [docs/WORKFLOW.md](docs/WORKFLOW.md) | the old development loop on the fork (`tools/dev/kdev.sh`) |
 
 ## Why it isn't a standard port
 
@@ -52,7 +64,7 @@ checkpoints, and a RAM-only telnet debug system.
 
 | Working | Not yet |
 |---|---|
-| Boot, 8 CPUs, UFS, USB gadget (NCM), display (MDSS/DSI, Visionox panel, brightness), fbcon, touch, keys, Phosh, GPU (Adreno 610), WiFi, battery level, charging (Motorola's policy, at most 1 A, under supervision), speaker + earpiece, headphone jack, bottom + top mics, calls on 3G/2G, receiving SMS, vibrator, flashlight, sensors, main camera (Snapshot, no autofocus), suspend (without SoC power collapse), Waydroid | Sending SMS, mobile data and Bluetooth audio (untested), VoLTE, VoWiFi, headset mic, headphones in calls, charging above 1 A, USB host, NFC, front, wide and macro cameras, fingerprint |
+| Boot, 8 CPUs, UFS, USB gadget (NCM), display (MDSS/DSI, Visionox panel, brightness), fbcon, touch, keys, Phosh, GPU (Adreno 610), WiFi, battery level, charging (Motorola's policy, at most 1 A, under supervision), speaker + earpiece, headphone jack (also in calls), bottom + top mics, calls on 3G/2G, receiving SMS, vibrator, flashlight, sensors, main camera (Snapshot, no autofocus), suspend (without SoC power collapse), Waydroid | Sending SMS, mobile data and Bluetooth audio (untested), VoLTE, VoWiFi, headset mic, charging above 1 A, USB host, NFC, front, wide and macro cameras, fingerprint |
 
 See the table in [docs/PORTING.md](docs/PORTING.md#7-hardware-status).
 
@@ -60,11 +72,11 @@ See the table in [docs/PORTING.md](docs/PORTING.md#7-hardware-status).
 
 - `pmaports/`: the `linux-motorola-hawao` and `device-motorola-hawao` packages, and
   `input-boost` (faster clocks while the phone is touched)
-- `kernel/`: the DTS and the patches against the fork
-- `tools/`: build and flash scripts, the debug initramfs, small helpers
-- `docs/INSTALL.md`: building everything and installing on a fresh phone, step by step
-- `docs/PORTING.md`: everything learned
-- `docs/WORKFLOW.md`: the dev loop (`tools/dev/kdev.sh`) and the roadmap for WiFi, BT, panel, GPU, charging, modem, audio
+- `kernel/`: the DTS and the patches against the sm6225-mainline fork (historical; the kernel is now linux-perpetua)
+- `tools/`: build and flash scripts, the debug initramfs, small helpers;
+  `tools/gtk-perf/` the launch-time measuring scripts
+- `docs/INSTALL-PMOS.md`: postmarketOS from scratch, step by step
+- `docs/INSTALL-DENIAL.md`: Denial OS from scratch (kernel, phonewave boot images, release)
 
 ## License
 

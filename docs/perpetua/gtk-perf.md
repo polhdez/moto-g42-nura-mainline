@@ -1,43 +1,79 @@
 # GTK app performance on Denial (Moto G42)
 
-Why GTK 3/4 apps feel slower on the phone than on an x86 desktop, measured on
-2026-12-14, and what the hawao tail now does about it. The scrolling and
-rendering side is not covered yet. See "Open" at the end.
+Why GTK 3/4 apps started slowly on the phone compared with an x86 desktop,
+measured on 2026-12-14 and 2026-12-15, and what fixed it. Scrolling and
+rendering are not covered yet (see "Open" at the end).
 
-Setup: Denial image (Arch Linux ARM, GTK 4.24.2, glib 2.90.2, mesa-denial
-27.0.0-devel), kernel 7.3.7+ on boot_a. Reference: Fedora 45 on a Ryzen 5
-3600 (same GTK 4.24.2). Launch time is measured from exec to the first
-`wl_callback.done` after the first buffer attach (`WAYLAND_DEBUG=client`
-timestamps). Each number is a mean of 5 launches.
+Setup: Denial image (Arch Linux ARM, GTK 4.24.2, libadwaita 1.10.0, glib
+2.90.2, mesa-denial 27.0.0-devel), linux-perpetua 7.3.7+ on boot_a.
+Reference: Fedora 45 on a Ryzen 5 3600 (GTK 4.24.2, libadwaita 1.10.0).
+Launch time runs from exec to the first `wl_callback.done` after the first
+buffer attach (`WAYLAND_DEBUG=client` timestamps), mean of 5 launches,
+started in an `app.slice/denial-*.scope` as Denial starts apps.
 
 ## Summary
 
-- GTK isn't doing anything pathological. A calculator launch takes 2-2.7x
-  longer than on the Ryzen, which is less than the ~3x single-core gap
-  between a Cortex-A73 at 2.4 GHz and Zen 2.
-- **One real bug:** Nautilus waited ~7 s on its first launch after boot for
-  udisks2, which starts on demand and takes 6.5 s of CPU to enumerate ~350
-  block devices.
-- The rest is fixable overhead around GTK: CPU clocks that start low and are
-  never boosted for a launch (stock Android does both), and a Vulkan driver
-  plus a layer the phone does not need.
+| App (first frame, ms) | Start | + tail fixes | + CPU→DDR votes | + `ssbd=force-on` | Total |
+|---|---|---|---|---|---|
+| gnome-calculator | 1440 | 1218 | 1070 | 845 | -41 % |
+| gnome-text-editor | 1504 | 1205 | 1056 | 802 | -47 % |
+| pavucontrol | 1083 | 890 | 758 | 492 | -55 % |
+| zenity --info | 1186 | 923 | 782 | 540 | -54 % |
+| nautilus, first launch after boot | 8600 | 1960 | | | -77 % |
+| x86 reference: gnome-calculator | 500-680 | | | | |
 
-| App (first frame, ms) | Before | After | Change |
-|---|---|---|---|
-| gnome-calculator | 1440 | 1218 | -15 % |
-| gnome-text-editor | 1504 | 1205 | -20 % |
-| pavucontrol | 1083 | 890 | -18 % |
-| zenity --info | 1186 | 923 | -22 % |
-| nautilus, first launch after boot | 8600 | 1960 | -77 % |
-| x86 reference: gnome-calculator | 500-680 | | |
-| x86 reference: gnome-text-editor | 830 | | |
+What ships now (phonewave `hawao` cf531eb, boot_a `fixes-8-floors`) is the
+two kernel fixes and the CPU floors only. The other tail units (launch
+boost, udisks2 at boot, Vulkan) moved to an unmerged phonewave branch,
+`launch-apps-fast`. See "What the kernel does alone" below.
+
+| App (first frame, ms) | Start | Kernel fixes only | **+ floors (shipped)** | + rest of the tail |
+|---|---|---|---|---|
+| gnome-calculator | 1440 | 1265 | **953** | 845 |
+| gnome-text-editor | 1504 | 1173 | **992** | 802 |
+| pavucontrol | 1083 | 788 | **686** | 492 |
+| zenity --info | 1186 | 886 | **756** | 540 |
+
+What made the difference, biggest first:
+
+1. **Every kernel entry called the firmware twice** (kernel). The default,
+   dynamic Spectre-v4 mitigation toggles the cores' store bypass through
+   `SMCCC_ARCH_WORKAROUND_2` on every entry from user space and every
+   return, ~29000 cycles of EL2 each time: a syscall cost ~42500 cycles
+   instead of ~1000, and every page fault and interrupt paid the same.
+   `ssbd=force-on` keeps the mitigation on and never calls the firmware.
+   Android never paid this: its apps run under seccomp, which pins the
+   mitigation on per task. Affects every program, not only GTK.
+2. **No CPU→DDR votes** (kernel). Only bwmon voted DDR for the CPUs, and a
+   launch is latency-bound, so DDR sat near its lowest level while both
+   clusters were busy. CPU OPP tables with stock's computemon floors as
+   `opp-peak-kBps` let `qcom-cpufreq-hw` vote DDR with the CPU clock.
+3. **Clocks and boosts stock has** (phonewave hawao tail): always-on CPU
+   floors (shipped), plus a 2 s launch boost on both clusters, udisks2
+   started at boot (Nautilus waited 6.5 s for it), and no panfrost Vulkan
+   driver or device-select layer in every app (branch `launch-apps-fast`).
+
+GTK 4 and libadwaita themselves are not slower on ARM than the CPU: the
+calculator's user CPU time to its first frame is 2.5x the Ryzen's, the same
+as parsing their stylesheets alone (2.2-2.4x), about the per-core gap
+between a Cortex-A73 at 2.4 GHz and Zen 2. Details in "GTK and libadwaita
+against x86" below.
+
+Kernel changes: `polhdez/linux-perpetua` branches `hawao-v2` (3b1440063b3f)
+and `review/hawao-v2` (e6630005c520). Tail: `polhdez/phonewave` `hawao`
+(cf531eb, the floors); the other units are commit cdf54b8 on the local
+branch `launch-apps-fast`. The postmarketOS kernel package (tag `hawao/v7.3-r2`) has
+neither kernel change yet.
 
 ## Where a launch goes (gnome-calculator, before the fixes)
 
 From a scheduler trace (`sched_switch`/`sched_wakeup`) and a DWARF call-graph
-profile (`perf record --call-graph dwarf -e cycles:u`; Arch Linux ARM builds
-without frame pointers, and kernel samples skid to the instruction after
-`svc`, so user-only sampling is the reliable view):
+profile (`perf record --call-graph dwarf -e cycles:u`). Arch Linux ARM
+builds with frame pointers (`-fno-omit-frame-pointer`), so `-g` works too,
+but its libraries have no symbol table: static functions, most of GTK's CSS
+and builder code, show as addresses. Kernel samples skid to the
+instruction after `svc` (the time is spent with interrupts masked, see the
+Spectre-v4 section), so user-only sampling is the reliable view:
 
 - Main thread on the CPU for ~870 ms, off it for ~385 ms (123 waits, most of
   them on its own gdbus thread: D-Bus round trips).
@@ -45,7 +81,8 @@ without frame pointers, and kernel samples skid to the instruction after
   relocations at `BIND_NOW` (Arch links with `-z now`), all in glibc's
   `do_lookup_x` walking the global scope (bloom filter checks, cache misses on
   `link_map`). `gnome-calculator --version` (link and exit) takes 177 ms
-  here and 31 ms on the Ryzen. That's a memory-latency ratio, not a bug.
+  here and 31 ms on the Ryzen. Most of that turned out to be the
+  Spectre-v4 firmware calls on its ~1500 page faults and syscalls (below).
 - Stylesheets: libadwaita's base CSS (5 %) plus GTK's built-in default theme
   (2.4 %), which libadwaita then overrides.
 - Text measuring: `FT_Load_Glyph` under `cairo_scaled_font_glyph_extents` /
@@ -65,6 +102,10 @@ spends most of its time at 806 MHz under schedutil with `rate_limit_us`
 1000.
 
 ## Fixes (phonewave `devices/hawao/boot/tail/systemd/system`, commit cdf54b8)
+
+As first measured, before the kernel fixes. Only `hawao-cpu-floors` is on
+phonewave's `hawao` branch now (cf531eb); the rest are on
+`launch-apps-fast`.
 
 | File | What | Measured |
 |---|---|---|
@@ -229,6 +270,137 @@ Not pursued, still open: a new app starts on a little core (A53) for its
 first ~190 ms; libraries resolving their own symbols deep in a 128-library
 scope (70 % of the loader's search work; reordering with `LD_PRELOAD` did not help).
 
+## What the kernel does alone (fixes-7, fixes-8)
+
+With the two kernel fixes in, how much does the tail still add? Kernel
+`review/hawao-v2` e6630005c520 in every column; "by hand" means the
+settings written to sysfs on the running fixes-7.
+
+| App (first frame, ms) | Kernel only (fixes-7) | `rate_limit_us` 0 by hand | Floors + rate limit 0 by hand | fixes-8 (floors unit) | `performance` governor | fixes-5 (whole tail) |
+|---|---|---|---|---|---|---|
+| gnome-calculator | 1265 (1170 without the first launch after boot) | 1170 | 973 | 953 | 750 | 845 |
+| gnome-text-editor | 1173 | 1193 | 956 | 992 | 748 | 802 |
+| pavucontrol | 788 | 775 | 634 | 686 | 450 | 492 |
+| zenity --info | 886 | 871 | 714 | 756 | 494 | 540 |
+
+- The kernel fixes alone give about as much as the tail alone did
+  (1218 / 1205 / 890 / 923). Together they multiply: less CPU work per
+  launch, done at higher clocks.
+- **The floors are the clock gain, not the rate limit.** Letting schedutil
+  re-evaluate on every update changed nothing. What holds a launch back is
+  the frequency schedutil picks for bursty work spread over both clusters,
+  not how quickly it gets there.
+- The `performance` governor (both clusters at their top OPP, DDR votes
+  following) is the ceiling for any clock policy: ~200 ms under the floors.
+  A launch boost is how stock gets there (PowerHAL's launch hint). Its best
+  home is Denial, which starts the app and knows about the launch first:
+  a launch hint beside its focused-app hints
+  (`compositor/platform/src/cpu_scheduling/hints.rs`). Not done.
+
+### Fast switching is off since the DDR votes
+
+With a DT OPP table, `qcom-cpufreq-hw` doesn't set `fast_switch_possible`
+(a bandwidth vote can sleep), so every frequency change runs in the
+`sugov:0` / `sugov:4` deadline kthreads. There the driver writes the new
+level (effective at once) and then votes DDR: `dev_pm_opp_set_opp` →
+`icc_set_bw` → icc-rpm's `qcom_icc_set`, which sends the RPM the *average*
+bandwidth of both path nodes (`apps_proc`, `ebi`) in both contexts, ~4 SMD
+messages, each waiting for its ack, before it checks whether the bus rate
+changed. The CPU votes are peak-only (`avg_bw` 0), so every one of those
+messages repeats the last value; the bus rate didn't change once.
+
+Traced over one launch (8.2 s): 103 changes on the little cluster and 115
+on the big one; the kthread busy per run, median / p90 / max, 4.9 / 10.7 /
+19.5 ms and 2.6 / 6.8 / 21.7 ms; 300 and 265 ms blocked on RPM acks in
+all. Schedutil decisions made meanwhile wait for the kthread.
+
+Not changed: the delay is a few milliseconds per change, the rate-limit
+test above shows responsiveness isn't what limits a launch, and stock
+votes DDR outside the frequency path anyway. Two fixes are possible:
+icc-rpm keeping the last value sent per node and context and skipping
+repeats (small, generic for RPM SoCs, a good upstream patch on its own),
+and `qcom-cpufreq-hw` fast-switching with the bandwidth vote deferred to
+a kthread.
+
+## GTK and libadwaita against x86
+
+Same packages on both machines (GTK 4.24.2, libadwaita 1.10.0). The phone
+runs on a big core with its clock held at 2.4 GHz; `python3` microbenchmarks
+(`Gtk.CssProvider.load_from_bytes` on the stylesheets compiled into the
+libraries, best of 5):
+
+| Work | Ryzen 5 3600 | Phone | Ratio |
+|---|---|---|---|
+| GTK's `Default-*.css` (145 KB) | 12.5 ms | 27 ms | 2.2x |
+| libadwaita's `/org/gnome/Adwaita/styles/gtk.css` (436 KB) | 29 ms | 68 ms | 2.4x |
+| `adw_init()` | 40 ms | 123 ms | 3.0x |
+| calculator to its first frame, user CPU | 0.29 s | 0.74 s | 2.5x |
+| same, kernel CPU (after `ssbd=force-on`) | 0.28 s | 0.28 s | 1.0x |
+| `json.loads`, 3 MB (a yardstick, not GTK) | 60 ms | 279 ms | 4.6x |
+
+No code path does more work on ARM; GTK's CSS engine does relatively well.
+libadwaita's own code barely shows in the profiles: its time is GTK parsing
+and applying its stylesheet.
+
+One waste, on both machines: a uprobe on `g_resources_lookup_data` shows GTK
+loading `/org/gtk/libgtk/theme/Default/Default-dark.css` in `gtk_init`, then
+`adw_init` switching the theme to `Adwaita-empty` and loading
+`/org/gnome/Adwaita/styles/gtk.css`. The first parse is thrown away: 27 ms
+at full clock, 40-50 ms in a launch. Setting `gtk-theme-name` globally
+would leave GTK 4 apps without libadwaita unstyled, so the fix belongs in
+GTK (load the theme only when first needed) or libadwaita; not done.
+
+## Other ARM costs found, not fixed
+
+- **Dynamic linking thrashes the A73's L1 and TLB.** The calculator binds
+  ~41000 symbols over 128 libraries at start (`-z now`); glibc's
+  `do_lookup_x` visits 39 libraries per lookup on average (1.58 M visits).
+  At full clock that is ~100 M cycles with 6.3 M L1D refills and 4.4 M
+  dTLB misses, but only 254 k L2 refills: the working set (each library's
+  `link_map` and Bloom words) fits L2, not L1. The Ryzen does the same
+  lookups (LD_DEBUG=statistics: 40149 relocations) in ~10 M cycles. 70 %
+  of the visits come from libraries resolving their *own* exported
+  symbols without `-Bsymbolic`, deep in the scope: `libstdc++` (position
+  112) alone 17.5 %, then `libsoup`'s TLS stack (`leancrypto`, `nettle`,
+  `gnutls`, `krb5`) and `libepoxy`. Moving those libraries first with
+  `LD_PRELOAD` (bindings checked identical) saved only ~12 M cycles: every
+  other lookup then walks past them. Real fixes are distro-side
+  (`-Bsymbolic-functions`, fewer libraries).
+- **A new app starts on a little core.** In a real launch the calculator's
+  main thread ran on a Cortex-A53 for its first ~190 ms (80 % of the
+  linking, 43 % of `adw_init`): the scheduler places a new task by load,
+  and moves it up only once its utilization grows. `--version` takes
+  229 ms on a little core and 154 ms on a big one (before
+  `ssbd=force-on`). `cpu.uclamp.min` on `app.slice` has no effect alone:
+  a cgroup's clamp is capped by its parents' (`user.slice`,
+  `user-1000.slice`, `user@1000.service` at 0). Parked.
+- **gdbus costs ~60 ms to start**, so a shell `gdbus call` measures mostly
+  itself: the settings portal's `ReadAll` costs ~20 ms on top of a `Ping`.
+- **CNTVCT trap** (erratum 858921): every `clock_gettime()` is a syscall
+  system-wide, as on stock (see below).
+
+## Measuring notes
+
+- `perf stat -e cycles:u,cycles:k,cycles:h` splits user, kernel and EL2
+  (hypervisor and firmware) cycles. Plain `cycles` includes EL2: on this
+  phone `cycles:u + cycles:k` once explained only 65 % of a run, and the
+  rest was the Spectre-v4 firmware call.
+- Kernel and EL2 samples land on the user instruction after `svc`: the
+  exception entry runs with interrupts masked.
+- uprobes: on a function that never returns (`__libc_start_main`) skip the
+  return probe; mark the start with `sched:sched_process_exec`.
+- `perf record -a` first walks every process (the Android container has
+  ~1500); start the workload only once perf runs its own command
+  (`tools/gtk-perf/sysrec.sh`).
+- A task's Store Bypass mitigation can be pinned on without a reboot, and
+  `exec` keeps it: `prctl(PR_SET_SPECULATION_CTRL, PR_SPEC_STORE_BYPASS,
+  PR_SPEC_DISABLE)`. That is how the firmware calls were found before any
+  kernel was built.
+- Hold a big core's clock (`scaling_min_freq` = max) and `taskset -c 7` for
+  microbenchmarks; restore with `systemctl restart hawao-cpu-floors`.
+- `pkill -f gnome-calculator` inside `ssh '...'` also matches the remote
+  shell's own command line and drops the session.
+
 ## Checked and not a cause
 
 - pixman has its A64 NEON fast paths (`a64-neon`; ld4/st4 present).
@@ -260,7 +432,12 @@ launching each in a `denial-*.scope` as Denial does), `schedtrace.sh` +
 `schedparse.py` (on/off-CPU split of a launch), `phase.py` (CPU timeline per
 library from `perf script`), `probes.sh` + `milestones.py` + `phases.py`
 (uprobe phase timeline with per-phase call-graph breakdown), `fgraph.sh`
-(function_graph of syscalls), `opentrace.sh` (what udisksd opens at start).
+(function_graph of syscalls), `opentrace.sh` (what udisksd opens at start),
+`sysrec.sh APP` + `sysparse.py` (one launch recorded system-wide with
+milestone uprobes, split per phase into on-CPU time by library and waits
+with their waker), `bench.sh` (5 launches each of four apps, the system as it is),
+`sugovtrace.sh` + `sugovparse.py` (schedutil's kthreads, frequency changes
+and DDR votes over one launch).
 perf: Arch Linux ARM's `perf` package. Run the benchmark under
 `systemd-inhibit --what=idle`: a locked session doesn't map new windows,
 and those runs measure nothing.
@@ -273,3 +450,10 @@ and those runs measure nothing.
   580x1192 at scale 2. Stagecraft logs "client image has alpha and no opaque
   region" for it.
 - memlat: stock's stall-based DDR levels (the remaining ~70 ms, see above).
+- A launch hint in Denial (the ~200 ms between the floors and the
+  `performance` governor), in place of `launch-apps-fast`'s cgroup-watching
+  `.path` unit.
+- udisks2 at boot (Nautilus's first launch) belongs image-wide in
+  phonewave: the 6.5 s come from the Android container's loop devices,
+  which every phone has.
+- icc-rpm: skip resending unchanged averages (see "Fast switching").

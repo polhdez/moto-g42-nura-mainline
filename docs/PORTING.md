@@ -652,7 +652,7 @@ output.
 | Suspend (deep) | ⚠️ | suspend/resume works, RTC + power key wake via the MPM (patches 0022–0027); USB and audio survive, Bluetooth and the modem: see §8. The SoC never reaches XO shutdown/VDD min yet (`qcom_stats` vlow/vmin = 0). The ADSP sleeps once hexagonrpcd serves the sensor config (§3, Sensors), but APSS never votes XO off even in suspend (`XO shutdown count` 0); MPSS state unknown. Sleep used to crash the ADSP (sensors, sound card): fixed by patch 0034. Connecting the cable during sleep could hang the USB glue: patch 0035 |
 | USB host / OTG | ❌ | peripheral mode forced |
 | NFC | ❌ | Samsung sec-nfc (N5) on I²C |
-| Waydroid | ✅ | kernel r24: binder, PSI, NAT, Android policy routing (`pmb:kconfigcheck-waydroid`); Android boots, renders on the GPU (Mesa) and has internet; `waydroid` installed by hand ([INSTALL.md §7](INSTALL.md#7-optional-waydroid)) |
+| Waydroid | ✅ | kernel r24: binder, PSI, NAT, Android policy routing (`pmb:kconfigcheck-waydroid`); Android boots, renders on the GPU (Mesa) and has internet; `waydroid` installed by hand ([INSTALL-PMOS.md §7](INSTALL-PMOS.md#7-optional-waydroid)) |
 | Sensors | ✅ | ADSP SSC via hexagonrpcd + libssc (§3): accelerometer (auto-rotate), proximity, light, compass in iio-sensor-proxy; gyro untested |
 | Main camera | 🟡 | Samsung S5KJN1 through CAMSS (patches 0046–0054, §3): RAW10 4080x3072 at 30 fps; Snapshot shows it through libcamera's software ISP and PipeWire: photos, and video with sound. No autofocus (the DW9800V isn't set up); untuned image, grainy in low light; no flash in photos |
 | Front, wide and macro cameras | ❌ | Hi1634Q, S5K4H7 and GC02M1 have no mainline driver (§3) |
