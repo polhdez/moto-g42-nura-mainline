@@ -196,6 +196,12 @@ only loses store bypass speculation, which is already priced in below
 (a JSON parse, page-fault heavy, got 42 % faster). `/sys/.../spec_store_bypass`
 still reads "disabled via prctl": arm64 prints that for any mitigated state.
 
+`ssbd=force-off` (tested, not kept) avoids the firmware calls the same way
+and only gives store bypass back to the cores: json.loads, a Python loop,
+zstd/xz/gzip/bzip2 over 14 MB, sqlite and `--version` all within ±3 % of
+`force-on`, in both directions, while the kernel reports `Vulnerable`. The
+cost was the dynamic toggling, not the mitigation.
+
 KPTI stays on. Stock turns it off (`# CONFIG_UNMAP_KERNEL_AT_EL0 is not set`
 in `bengal-perf_defconfig`): neither core is affected by Meltdown, and here
 KASLR alone turns it on (no E0PD), so all it buys is KASLR's protection
